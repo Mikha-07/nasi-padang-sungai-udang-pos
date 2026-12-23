@@ -81,6 +81,22 @@ function editCategory(c){
   })]);input.oninput=()=>input.setCustomValidity("");
 }
 function parseMoney(s){if(!/^\d{1,6}(\.\d{1,2})?$/.test(s.trim()))return null;const [a,b=""]=s.trim().split(".");const n=Number(a)*100+Number(b.padEnd(2,"0"));return n>0?n:null;}
+function foodImage(photo){
+  if(!photo)return node("span","🍽","food-placeholder");
+  const img=node("img",null,"food-photo");img.alt="";img.src="data:image/jpeg;base64,"+photo;return img;
+}
+async function resizePhoto(file){
+  const bitmap=await createImageBitmap(file);
+  try{
+    const scale=Math.min(1,512/Math.max(bitmap.width,bitmap.height));
+    const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+    canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+    canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);
+    const photo=canvas.toDataURL("image/jpeg",.75).split(",")[1];
+    if(!photo||photo.length>250000)throw Error("Photo is too large.");
+    return photo;
+  }finally{bitmap.close();}
+}
 function editFood(f){
   if(!state.data.categories.length){status("Add a category first.");return;}
   const [n,name]=field("Food name",f?.name||"");
@@ -88,11 +104,21 @@ function editFood(f){
   const catWrap=node("label",null,"field"), cat=node("select");catWrap.append(node("span","Category"),cat);
   state.data.categories.forEach(c=>{const o=node("option",c.name);o.value=c.id;cat.append(o);});if(f)cat.value=f.categoryId;
   const enabled=node("label",null,"field"), check=node("input");check.type="checkbox";check.checked=f?f.enabled:true;enabled.append(node("span","Available"),check);
-  showDialog(f?"Edit food":"Add food",[n,p,catWrap,enabled],[button("Save",async()=>{
+  let photo=f?.photoBase64||null, loading=false;
+  const photoField=node("label",null,"field"), picker=node("input"), preview=node("div",null,"row");
+  picker.type="file";picker.accept="image/*";
+  const refreshPhoto=()=>{preview.replaceChildren(foodImage(photo));if(photo)preview.append(button("Remove photo",()=>{photo=null;refreshPhoto();}));};
+  refreshPhoto();photoField.append(node("span","Menu photo (optional)"),picker,preview);
+  picker.onchange=async()=>{if(!picker.files[0])return;loading=true;try{photo=await resizePhoto(picker.files[0]);refreshPhoto();}
+    catch(e){status("Could not open this photo.");}finally{loading=false;}};
+  showDialog(f?"Edit food":"Add food",[n,p,catWrap,enabled,photoField],[button("Save",async()=>{
+    if(loading){status("Please wait for the photo to finish loading.");return;}
     const label=name.value.trim(),sen=parseMoney(price.value);
     if(!label||label.length>80||sen==null){status("Enter a valid food name and price.");return;}
     if(state.data.foods.some(x=>x.id!==f?.id&&x.categoryId===cat.value&&x.name.toLowerCase()===label.toLowerCase())){status("Food already exists in this category.");return;}
     const value={id:f?.id||crypto.randomUUID(),categoryId:cat.value,name:label,priceSen:sen,enabled:check.checked};
+    if(photo)value.photoBase64=photo;
+    if(f&&!photo)delete f.photoBase64;
     if(f)Object.assign(f,value);else state.data.foods.push(value);dialog.close();await changed();
   })]);
 }
@@ -137,7 +163,7 @@ function menu(){
   for(const c of state.data.categories){
     const box=card(c.name);box.append(button("Edit category",()=>editCategory(c)));
     for(const f of state.data.foods.filter(x=>x.categoryId===c.id)){
-      box.append(row(node("span",f.name+" · "+money(f.priceSen)+(f.enabled?"":" · Disabled")),button("Edit",()=>editFood(f))));
+      box.append(row(foodImage(f.photoBase64),node("span",f.name+" · "+money(f.priceSen)+(f.enabled?"":" · Disabled")),button("Edit",()=>editFood(f))));
     }main.append(box);
   }
   if(!state.data.categories.length)main.append(node("p","Import a tablet snapshot or add a category."));

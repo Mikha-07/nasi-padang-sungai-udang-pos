@@ -5,6 +5,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.platform.LocalConfiguration
+import com.nasipadang.pos.ui.MenuPhoto
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -80,6 +86,7 @@ internal fun ChoiceField(label: String, options: List<Pair<String, String>>, sel
 @Composable
 fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val foods by remember(dao) { dao.observeFoodItems() }.collectAsState(initial = emptyList())
+    val categories by remember(dao) { dao.observeCategories() }.collectAsState(initial = emptyList())
     val tables by remember(dao) { dao.observeTables() }.collectAsState(initial = emptyList())
     var kind by rememberSaveable { mutableStateOf(OrderKind.ITEMISED) }
     var quantities by rememberSaveable(stateSaver = QuantitySaver) { mutableStateOf(emptyMap<String, Int>()) }
@@ -87,6 +94,7 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
     var quickPrice by rememberSaveable { mutableStateOf("") }
     var description by rememberSaveable { mutableStateOf("") }
     var search by rememberSaveable { mutableStateOf("") }
+    var categoryFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var tableId by rememberSaveable { mutableStateOf("") }
     var showCharge by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
@@ -95,6 +103,7 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
     val scope = rememberCoroutineScope()
     val available = foods.filter { it.enabled }
     val byId = available.associateBy { it.id }
+    val columns = if (LocalConfiguration.current.screenWidthDp >= 850) 2 else 1
     val priced = quantities.mapNotNull { (id, count) -> byId[id]?.let { PricedQuantity(it.priceSen, count) } }
     val itemTotal = if (priced.size == quantities.size) calculateTotal(priced, charges.map { it.amountSen }) else null
     val total = if (kind == OrderKind.ITEMISED) itemTotal else parseRinggit(quickPrice)
@@ -138,6 +147,13 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = search, onValueChange = { search = it },
                             label = { Text("Find food") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = categoryFilter == null, onClick = { categoryFilter = null }, label = { Text("All food") })
+                            categories.forEach { category ->
+                                FilterChip(selected = categoryFilter == category.id, onClick = { categoryFilter = category.id },
+                                    label = { Text(category.name) })
+                            }
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Custom charges", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                             OutlinedButton(onClick = { showCharge = true }) { Text("Add charge") }
@@ -158,10 +174,15 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
                         if (available.isEmpty()) Text("No enabled foods. Add food in Menu first.")
                     }
                 }
-                items(available.filter { it.name.contains(search.trim(), ignoreCase = true) }, key = { it.id }) { food ->
+                val filtered = available.filter { (categoryFilter == null || it.categoryId == categoryFilter) &&
+                    it.name.contains(search.trim(), ignoreCase = true) }
+                items(filtered.chunked(columns)) { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { food ->
                     val count = quantities[food.id] ?: 0
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Card(modifier = Modifier.weight(1f)) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            MenuPhoto(food.photoBase64, Modifier.size(56.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(food.name, style = MaterialTheme.typography.titleMedium)
                                 Text(formatRinggit(food.priceSen))
@@ -179,9 +200,14 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
                             }) { Text("+") }
                         }
                     }
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
                 }
             }
         }
+        Text("${quantities.values.sum()} items selected", style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("Total  ${total?.let(::formatRinggit) ?: "—"}", style = MaterialTheme.typography.titleLarge)
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Button(enabled = !saving, modifier = Modifier.fillMaxWidth(), onClick = {

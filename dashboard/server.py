@@ -30,6 +30,9 @@ def validate_snapshot(data: dict[str, Any]) -> None:
             raise ValueError("Invalid food price")
         if food.get("categoryId") not in categories:
             raise ValueError("Unknown food category")
+        photo = food.get("photoBase64")
+        if photo is not None and (not isinstance(photo, str) or len(photo) > 250000):
+            raise ValueError("Invalid food photo")
 
 
 def catalog(data: dict | None) -> dict:

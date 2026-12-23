@@ -28,7 +28,8 @@ data class FoodItemEntity(
     val categoryId: String,
     val name: String,
     val priceSen: Long,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val photoBase64: String? = null
 )
 
 @Entity(tableName = "pos_tables")

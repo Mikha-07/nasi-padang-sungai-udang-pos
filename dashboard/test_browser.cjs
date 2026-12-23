@@ -43,11 +43,21 @@ async function main() {
     await page.getByRole("button", { name: "Menu", exact: true }).click();
     await page.getByRole("button", { name: "Edit", exact: true }).click();
     await page.getByLabel("Price (RM)").fill("7.00");
+    const photo = await page.evaluate(() => {
+      const canvas = document.createElement("canvas"); canvas.width = 32; canvas.height = 32;
+      const ctx = canvas.getContext("2d"); ctx.fillStyle = "#f05a28"; ctx.fillRect(0, 0, 32, 32);
+      return canvas.toDataURL("image/png").split(",")[1];
+    });
+    await page.locator("#dialog input[type=file]").setInputFiles({
+      name: "food.png", mimeType: "image/png", buffer: Buffer.from(photo, "base64")
+    });
+    await page.locator("#dialog .food-photo").waitFor();
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByRole("button", { name: "Save to local service" }).click();
     await page.getByRole("status").filter({ hasText: "Saved to the local service" }).waitFor();
     const data = await (await fetch(url + "/api/workspace")).json();
     assert.equal(data.data.foods[0].priceSen, 700);
+    assert.ok(data.data.foods[0].photoBase64);
     await page.evaluate(() => navigator.serviceWorker.ready);
     await context.setOffline(true);
     await page.reload();

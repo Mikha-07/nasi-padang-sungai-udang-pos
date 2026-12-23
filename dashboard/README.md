@@ -20,6 +20,8 @@ Open [the dashboard](http://127.0.0.1:8000). The local database is stored in `da
 2. On the dashboard, import the snapshot. Save to the local service to keep the imported data there.
 3. Edit the menu under Menu. Export the menu and import it on the tablet to apply changes. Existing sales retain their original item names and prices.
 
+When adding or editing a food, choose an optional photo. Photos are resized and included in menu exports.
+
 If the service has a newer copy, export your browser snapshot before reloading the service copy. Import the saved snapshot to recover its sales, and choose which menu to retain.
 
 ## Automatic exchange

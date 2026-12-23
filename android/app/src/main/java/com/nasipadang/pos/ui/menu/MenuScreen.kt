@@ -1,5 +1,14 @@
 package com.nasipadang.pos.ui.menu
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.platform.LocalContext
+import com.nasipadang.pos.data.readMenuPhoto
+import com.nasipadang.pos.ui.MenuPhoto
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -108,6 +117,7 @@ fun MenuScreen(dao: PosDao, modifier: Modifier = Modifier) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            MenuPhoto(food.photoBase64, Modifier.size(72.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(food.name, style = MaterialTheme.typography.titleMedium)
                                 Text("${categoryNames[food.categoryId].orEmpty()} · ${formatRinggit(food.priceSen)}")
@@ -199,15 +209,38 @@ private fun FoodEditor(
         mutableStateOf(existing?.categoryId ?: selectedCategory ?: categories.firstOrNull()?.id)
     }
     var enabled by rememberSaveable { mutableStateOf(existing?.enabled ?: true) }
-    var expanded by remember { mutableStateOf(false) }
+    var photo by remember { mutableStateOf(existing?.photoBase64) }
+    var loadingPhoto by remember { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
-    var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            loadingPhoto = true
+            scope.launch {
+                try { photo = withContext(Dispatchers.IO) { readMenuPhoto(context, uri) }; error = null }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { error = "Could not open this photo. Try another image." }
+                finally { loadingPhoto = false }
+            }
+        }
+    }
+    var expanded by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
         title = { Text(if (existing == null) "Add food" else "Edit food") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MenuPhoto(photo, Modifier.size(72.dp))
+                    Column {
+                        OutlinedButton(enabled = !loadingPhoto, onClick = { photoPicker.launch("image/*") }) {
+                            Text(if (photo == null) "Add photo" else "Change photo")
+                        }
+                        if (photo != null) TextButton(onClick = { photo = null }) { Text("Remove photo") }
+                    }
+                }
                 OutlinedTextField(value = name, onValueChange = { name = it; error = null },
                     label = { Text("Food name") }, singleLine = true)
                 Box {
@@ -235,7 +268,7 @@ private fun FoodEditor(
             }
         },
         confirmButton = {
-            Button(enabled = !saving, onClick = {
+            Button(enabled = !saving && !loadingPhoto, onClick = {
                 val sen = parseRinggit(price)
                 val category = categoryId
                 if (sen == null || category == null) {
@@ -244,8 +277,8 @@ private fun FoodEditor(
                     saving = true
                     scope.launch {
                         try {
-                            val food = existing?.copy(categoryId = category, name = name, priceSen = sen, enabled = enabled)
-                                ?: FoodItemEntity(categoryId = category, name = name, priceSen = sen, enabled = enabled)
+                            val food = existing?.copy(categoryId = category, name = name, priceSen = sen, enabled = enabled, photoBase64 = photo)
+                                ?: FoodItemEntity(categoryId = category, name = name, priceSen = sen, enabled = enabled, photoBase64 = photo)
                             dao.saveFood(food, existing == null)
                             onDismiss()
                         } catch (e: CancellationException) {

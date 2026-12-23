@@ -324,6 +324,7 @@ abstract class PosDao {
     @Transaction
     open suspend fun saveFood(item: FoodItemEntity, isNew: Boolean) {
         val cleaned = item.copy(name = item.name.trim())
+        require(cleaned.photoBase64 == null || cleaned.photoBase64.length <= 250000) { "Photo is too large." }
         require(cleaned.name.isNotEmpty() && cleaned.name.length <= 80) { "Enter a food name of up to 80 characters." }
         require(cleaned.priceSen in 1..99_999_999L) { "Enter a price between RM0.01 and RM999999.99." }
         require(categoryExists(cleaned.categoryId) == 1) { "Select an existing category." }
@@ -336,7 +337,7 @@ abstract class PosDao {
 @Database(
     entities = [CategoryEntity::class, FoodItemEntity::class, PosTableEntity::class,
         OrderEntity::class, OrderLineEntity::class, OrderChargeEntity::class, PaymentEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class PosDatabase : RoomDatabase() {
@@ -347,7 +348,7 @@ abstract class PosDatabase : RoomDatabase() {
 
         fun get(context: Context): PosDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, PosDatabase::class.java, "nasipadang.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
         }
     }
 }

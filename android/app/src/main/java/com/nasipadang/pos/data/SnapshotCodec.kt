@@ -17,7 +17,7 @@ private fun <T> jsonArray(values: List<T>, encode: (T) -> JSONObject): JSONArray
 
 private fun categoryJson(c: CategoryEntity) = JSONObject().put("id", c.id).put("name", c.name)
 private fun foodJson(f: FoodItemEntity) = JSONObject().put("id", f.id).put("categoryId", f.categoryId)
-    .put("name", f.name).put("priceSen", f.priceSen).put("enabled", f.enabled)
+    .put("name", f.name).put("priceSen", f.priceSen).put("enabled", f.enabled).put("photoBase64", f.photoBase64)
 
 fun encodeSnapshot(snapshot: PosSnapshot): String = JSONObject()
     .put("format", "nasipadang-snapshot").put("version", 1).put("exportedAtMillis", System.currentTimeMillis())
@@ -62,7 +62,10 @@ fun decodeCatalog(text: String): CatalogBundle {
         (0 until foods.length()).map { i ->
             val f = foods.getJSONObject(i)
             FoodItemEntity(id(f.getString("id")), id(f.getString("categoryId")), f.getString("name"),
-                f.getLong("priceSen"), f.getBoolean("enabled"))
+                f.getLong("priceSen"), f.getBoolean("enabled"),
+                if (f.isNull("photoBase64")) null else f.getString("photoBase64").also {
+                    require(it.length <= 250000) { "Photo is too large." }
+                })
         }
     )
     require(result.categories.map { it.id }.distinct().size == result.categories.size &&

@@ -7,13 +7,15 @@ An offline-first Android restaurant POS with a local management dashboard.
 Open `android` in Android Studio and run the app on a tablet. The debug APK is built at `android/app/build/outputs/apk/debug/app-debug.apk`.
 
 - **Board** shows unpaid orders and supports itemised orders, quick totals and payments.
-- **Menu** manages categories, foods, prices and availability.
+- **Menu** manages categories, foods, prices and availability. Add, change or remove a food photo when editing an item.
 - **Tables** manages the floor plan and occupancy.
 - **History** shows completed, cancelled and refunded transactions.
 - **Reports** shows daily, weekly and monthly sales and provides data exchange.
 - **Ask** answers supported sales questions using the local records.
 
 The tablet stores its data locally and continues taking orders without an internet connection. Export a snapshot from Reports → Data exchange to keep a separate copy.
+
+J-POS uses the supplied logo throughout the tablet and dashboard. Food photos appear in the order picker and travel with menu exports and snapshots. Existing foods can remain photo-free.
 
 ## Dashboard
 

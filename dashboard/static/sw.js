@@ -1,5 +1,5 @@
-const CACHE="nasi-dashboard-v1";
-const SHELL=["/","/static/app.js","/static/style.css","/static/manifest.webmanifest","/static/icon.svg"];
+const CACHE="nasi-dashboard-v2";
+const SHELL=["/","/static/app.js","/static/style.css","/static/manifest.webmanifest","/static/jpos-192.png","/static/jpos-512.png","/static/jpos-logo.png"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener("fetch",e=>{

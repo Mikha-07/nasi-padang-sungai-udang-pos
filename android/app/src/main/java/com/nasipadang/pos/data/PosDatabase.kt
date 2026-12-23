@@ -25,6 +25,95 @@ abstract class PosDao {
     @Query("SELECT * FROM orders WHERE status = 'UNPAID' ORDER BY createdAtMillis")
     abstract fun observeUnpaidOrders(): Flow<List<OrderEntity>>
 
+    @Query("SELECT * FROM order_lines WHERE orderId = :orderId ORDER BY rowid")
+    abstract fun observeOrderLines(orderId: String): Flow<List<OrderLineEntity>>
+
+    @Query("SELECT * FROM order_charges WHERE orderId = :orderId ORDER BY rowid")
+    abstract fun observeOrderCharges(orderId: String): Flow<List<OrderChargeEntity>>
+
+    @Query("SELECT * FROM orders WHERE id = :id")
+    abstract fun observeOrder(id: String): Flow<OrderEntity?>
+
+    @Query("SELECT * FROM payments WHERE orderId = :orderId")
+    abstract suspend fun paymentForOrder(orderId: String): PaymentEntity?
+
+    @Query("SELECT * FROM food_items WHERE id = :id")
+    protected abstract suspend fun findFood(id: String): FoodItemEntity?
+
+    @Query("SELECT * FROM orders WHERE id = :id")
+    protected abstract suspend fun findOrder(id: String): OrderEntity?
+
+    @Query("SELECT COUNT(*) FROM pos_tables WHERE id = :id")
+    protected abstract suspend fun tableExists(id: String): Int
+
+    @Insert
+    protected abstract suspend fun insertOrder(order: OrderEntity)
+
+    @Insert
+    protected abstract suspend fun insertLines(lines: List<OrderLineEntity>)
+
+    @Insert
+    protected abstract suspend fun insertCharges(charges: List<OrderChargeEntity>)
+
+    @Insert
+    protected abstract suspend fun insertPayment(payment: PaymentEntity)
+
+    @Query("UPDATE orders SET status = 'PAID' WHERE id = :id AND status = 'UNPAID'")
+    protected abstract suspend fun markPaid(id: String): Int
+
+    private suspend fun checkTable(tableId: String?) {
+        require(tableId == null || tableExists(tableId) == 1) { "Select an existing table." }
+    }
+
+    @Transaction
+    open suspend fun createItemisedOrder(lines: List<DraftLine>, charges: List<DraftCharge>, tableId: String? = null): String {
+        checkTable(tableId)
+        require(lines.isNotEmpty() && lines.map { it.foodItemId }.distinct().size == lines.size) {
+            "Select at least one food item."
+        }
+        val foods = lines.map { line ->
+            val food = findFood(line.foodItemId)
+            require(food != null && food.enabled) { "A selected food is no longer available." }
+            food to line.quantity
+        }
+        val cleanedCharges = charges.map {
+            val description = it.description.trim()
+            require(description.isNotEmpty() && description.length <= 80) { "Enter a charge name of up to 80 characters." }
+            it.copy(description = description)
+        }
+        val total = calculateTotal(foods.map { PricedQuantity(it.first.priceSen, it.second) }, cleanedCharges.map { it.amountSen })
+            ?: throw IllegalArgumentException("Check quantities, charges and the order total.")
+        val order = OrderEntity(tableId = tableId, kind = OrderKind.ITEMISED, totalSen = total)
+        insertOrder(order)
+        insertLines(foods.map { (food, quantity) ->
+            OrderLineEntity(orderId = order.id, foodItemId = food.id, itemName = food.name,
+                quantity = quantity, unitPriceSen = food.priceSen)
+        })
+        if (cleanedCharges.isNotEmpty()) insertCharges(cleanedCharges.map {
+            OrderChargeEntity(orderId = order.id, description = it.description, amountSen = it.amountSen)
+        })
+        return order.id
+    }
+
+    @Transaction
+    open suspend fun createQuickOrder(totalSen: Long, description: String?, tableId: String? = null): String {
+        checkTable(tableId)
+        require(totalSen in 1..MAX_ORDER_SEN) { "Enter a valid total." }
+        val cleaned = description?.trim()?.takeIf { it.isNotEmpty() }
+        require(cleaned == null || cleaned.length <= 200) { "Keep the description under 201 characters." }
+        val order = OrderEntity(tableId = tableId, kind = OrderKind.QUICK_TOTAL, description = cleaned, totalSen = totalSen)
+        insertOrder(order)
+        return order.id
+    }
+
+    @Transaction
+    open suspend fun recordPayment(orderId: String, method: PaymentMethod) {
+        val order = findOrder(orderId) ?: throw IllegalStateException("Order no longer exists.")
+        check(order.status == OrderStatus.UNPAID) { "This order is no longer unpaid." }
+        check(markPaid(orderId) == 1) { "This order is no longer unpaid." }
+        insertPayment(PaymentEntity(orderId = orderId, amountSen = order.totalSen, method = method.name))
+    }
+
     @Query("SELECT COUNT(*) FROM categories WHERE name = :name COLLATE NOCASE AND id != :id")
     protected abstract suspend fun categoryNameCount(name: String, id: String): Int
 

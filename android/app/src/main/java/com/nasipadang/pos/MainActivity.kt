@@ -24,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.nasipadang.pos.data.PosDatabase
 import com.nasipadang.pos.ui.menu.MenuScreen
+import com.nasipadang.pos.ui.orders.NewOrderScreen
+import com.nasipadang.pos.ui.orders.OrderBoardScreen
 import com.nasipadang.pos.ui.theme.NasiPadangPOSTheme
 
 private enum class Screen(val label: String) {
@@ -46,20 +48,22 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PosHome(database: PosDatabase) {
     var screen by rememberSaveable { mutableStateOf(Screen.BOARD) }
+    var creatingOrder by rememberSaveable { mutableStateOf(false) }
     val dao = database.posDao()
-    val orders by remember(dao) { dao.observeUnpaidOrders() }.collectAsState(initial = emptyList())
     val tables by remember(dao) { dao.observeTables() }.collectAsState(initial = emptyList())
 
     Scaffold(
         bottomBar = {
-            NavigationBar {
-                Screen.entries.forEach { destination ->
-                    NavigationBarItem(
-                        selected = screen == destination,
-                        onClick = { screen = destination },
-                        icon = { Text(destination.label.take(1)) },
-                        label = { Text(destination.label) }
-                    )
+            if (!creatingOrder) {
+                NavigationBar {
+                    Screen.entries.forEach { destination ->
+                        NavigationBarItem(
+                            selected = screen == destination,
+                            onClick = { screen = destination },
+                            icon = { Text(destination.label.take(1)) },
+                            label = { Text(destination.label) }
+                        )
+                    }
                 }
             }
         }
@@ -69,12 +73,16 @@ private fun PosHome(database: PosDatabase) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text("Nasi Padang Sungai Udang", style = MaterialTheme.typography.titleMedium)
-            Text(screen.label, style = MaterialTheme.typography.headlineLarge)
+            Text(if (creatingOrder) "New order" else screen.label, style = MaterialTheme.typography.headlineLarge)
             when (screen) {
-                Screen.BOARD -> Text("Unpaid orders: ${orders.size}\nThe order board will appear here.")
+                Screen.BOARD -> if (creatingOrder) {
+                    NewOrderScreen(dao, onClose = { creatingOrder = false }, modifier = Modifier.weight(1f))
+                } else {
+                    OrderBoardScreen(dao, onNewOrder = { creatingOrder = true }, modifier = Modifier.weight(1f))
+                }
                 Screen.MENU -> MenuScreen(dao, Modifier.weight(1f))
                 Screen.TABLES -> Text("Tables: ${tables.size}\nTable management will be added later.")
-                Screen.REPORTS -> Text("Sales reports will be added after payment recording.")
+                Screen.REPORTS -> Text("Sales reports will be added in a later phase.")
             }
         }
     }

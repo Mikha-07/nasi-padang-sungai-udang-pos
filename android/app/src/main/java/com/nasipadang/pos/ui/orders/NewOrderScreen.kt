@@ -1,0 +1,253 @@
+package com.nasipadang.pos.ui.orders
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.nasipadang.pos.data.DraftCharge
+import com.nasipadang.pos.data.DraftLine
+import com.nasipadang.pos.data.MAX_LINE_QUANTITY
+import com.nasipadang.pos.data.OrderKind
+import com.nasipadang.pos.data.PosDao
+import com.nasipadang.pos.data.PricedQuantity
+import com.nasipadang.pos.data.calculateTotal
+import com.nasipadang.pos.data.formatRinggit
+import com.nasipadang.pos.data.parseRinggit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+private val QuantitySaver = Saver<Map<String, Int>, ArrayList<String>>(
+    save = { values -> ArrayList(values.map { (id, quantity) -> "$id:$quantity" }) },
+    restore = { values -> values.associate { value -> value.substringBefore(':') to value.substringAfter(':').toInt() } }
+)
+
+private val ChargeSaver = Saver<List<DraftCharge>, ArrayList<String>>(
+    save = { values -> ArrayList(values.flatMap { listOf(it.description, it.amountSen.toString()) }) },
+    restore = { values -> values.chunked(2).map { DraftCharge(it[0], it[1].toLong()) } }
+)
+
+@Composable
+internal fun ChoiceField(label: String, options: List<Pair<String, String>>, selected: String?, onSelect: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Column {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        Box {
+            OutlinedButton(onClick = { expanded = true }) {
+                Text(options.find { it.first == selected }?.second ?: "Select")
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                options.forEach { (id, name) ->
+                    DropdownMenuItem(text = { Text(name) }, onClick = {
+                        onSelect(id)
+                        expanded = false
+                    })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val foods by remember(dao) { dao.observeFoodItems() }.collectAsState(initial = emptyList())
+    val tables by remember(dao) { dao.observeTables() }.collectAsState(initial = emptyList())
+    var kind by rememberSaveable { mutableStateOf(OrderKind.ITEMISED) }
+    var quantities by rememberSaveable(stateSaver = QuantitySaver) { mutableStateOf(emptyMap<String, Int>()) }
+    var charges by rememberSaveable(stateSaver = ChargeSaver) { mutableStateOf(emptyList<DraftCharge>()) }
+    var quickPrice by rememberSaveable { mutableStateOf("") }
+    var description by rememberSaveable { mutableStateOf("") }
+    var search by rememberSaveable { mutableStateOf("") }
+    var tableId by rememberSaveable { mutableStateOf("") }
+    var showCharge by remember { mutableStateOf(false) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val available = foods.filter { it.enabled }
+    val byId = available.associateBy { it.id }
+    val priced = quantities.mapNotNull { (id, count) -> byId[id]?.let { PricedQuantity(it.priceSen, count) } }
+    val itemTotal = if (priced.size == quantities.size) calculateTotal(priced, charges.map { it.amountSen }) else null
+    val total = if (kind == OrderKind.ITEMISED) itemTotal else parseRinggit(quickPrice)
+    val hasDraft = quantities.isNotEmpty() || charges.isNotEmpty() || quickPrice.isNotBlank() ||
+        description.isNotBlank() || tableId.isNotEmpty()
+    val goBack = { if (!saving) { if (hasDraft) confirmDiscard = true else onClose() } }
+    BackHandler(onBack = goBack)
+
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = goBack, enabled = !saving) { Text("Back") }
+        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = kind == OrderKind.ITEMISED, onClick = {
+                        kind = OrderKind.ITEMISED; error = null
+                    }, label = { Text("Itemised") })
+                    FilterChip(selected = kind == OrderKind.QUICK_TOTAL, onClick = {
+                        kind = OrderKind.QUICK_TOTAL; error = null
+                    }, label = { Text("Quick total") })
+                }
+            }
+            if (tables.isNotEmpty()) {
+                item {
+                    ChoiceField("Table", listOf("" to "No table") + tables.map { it.id to it.number + " · " + it.name }, tableId) {
+                        tableId = it
+                    }
+                }
+            }
+            if (kind == OrderKind.QUICK_TOTAL) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = quickPrice, onValueChange = { quickPrice = it; error = null },
+                            label = { Text("Total (RM)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                        OutlinedTextField(value = description, onValueChange = { description = it; error = null },
+                            label = { Text("Description (optional)") }, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            } else {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = search, onValueChange = { search = it },
+                            label = { Text("Find food") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Custom charges", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            OutlinedButton(onClick = { showCharge = true }) { Text("Add charge") }
+                        }
+                        charges.forEachIndexed { index, charge ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("${charge.description} · ${formatRinggit(charge.amountSen)}", modifier = Modifier.weight(1f))
+                                TextButton(onClick = { charges = charges.filterIndexed { i, _ -> i != index } }) { Text("Remove") }
+                            }
+                        }
+                        if (quantities.isNotEmpty()) {
+                            TextButton(onClick = { quantities = emptyMap(); error = null }) { Text("Clear food selection") }
+                        }
+                        if (priced.size != quantities.size) {
+                            Text("A selected food is unavailable. Clear the selection and add available items.",
+                                color = MaterialTheme.colorScheme.error)
+                        }
+                        if (available.isEmpty()) Text("No enabled foods. Add food in Menu first.")
+                    }
+                }
+                items(available.filter { it.name.contains(search.trim(), ignoreCase = true) }, key = { it.id }) { food ->
+                    val count = quantities[food.id] ?: 0
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(food.name, style = MaterialTheme.typography.titleMedium)
+                                Text(formatRinggit(food.priceSen))
+                            }
+                            TextButton(enabled = count > 0, onClick = {
+                                quantities = quantities.toMutableMap().apply {
+                                    if (count <= 1) remove(food.id) else put(food.id, count - 1)
+                                }
+                                error = null
+                            }) { Text("−") }
+                            Text(count.toString())
+                            TextButton(enabled = count < MAX_LINE_QUANTITY, onClick = {
+                                quantities = quantities + (food.id to count + 1)
+                                error = null
+                            }) { Text("+") }
+                        }
+                    }
+                }
+            }
+        }
+        Text("Total  ${total?.let(::formatRinggit) ?: "—"}", style = MaterialTheme.typography.titleLarge)
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        Button(enabled = !saving, modifier = Modifier.fillMaxWidth(), onClick = {
+            if (total == null) {
+                error = if (kind == OrderKind.ITEMISED) "Select food and check the total." else "Enter a valid total, such as 17.00."
+            } else {
+                saving = true
+                scope.launch {
+                    try {
+                        if (kind == OrderKind.ITEMISED) {
+                            dao.createItemisedOrder(quantities.map { DraftLine(it.key, it.value) }, charges, tableId.ifEmpty { null })
+                        } else {
+                            dao.createQuickOrder(total, description, tableId.ifEmpty { null })
+                        }
+                        onClose()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: IllegalArgumentException) {
+                        error = e.message
+                    } catch (e: Exception) {
+                        error = "Could not save the order. Please try again."
+                    } finally {
+                        saving = false
+                    }
+                }
+            }
+        }) { Text(if (saving) "Saving…" else "Save unpaid order") }
+    }
+    if (showCharge) {
+        ChargeDialog(onDismiss = { showCharge = false }, onAdd = {
+            charges = charges + it
+            showCharge = false
+            error = null
+        })
+    }
+    if (confirmDiscard) {
+        AlertDialog(onDismissRequest = { confirmDiscard = false }, title = { Text("Discard order?") },
+            text = { Text("Your unsaved changes will be lost.") },
+            confirmButton = { TextButton(onClick = { confirmDiscard = false; onClose() }) { Text("Discard") } },
+            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep editing") } })
+    }
+}
+
+@Composable
+private fun ChargeDialog(onDismiss: () -> Unit, onAdd: (DraftCharge) -> Unit) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var price by rememberSaveable { mutableStateOf("") }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Add custom charge") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it; error = null },
+                    label = { Text("Charge name") }, singleLine = true)
+                OutlinedTextField(value = price, onValueChange = { price = it; error = null },
+                    label = { Text("Amount (RM)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val amount = parseRinggit(price)
+                if (name.trim().isEmpty() || name.trim().length > 80 || amount == null) {
+                    error = "Enter a charge name and valid amount."
+                } else onAdd(DraftCharge(name.trim(), amount))
+            }) { Text("Add") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}

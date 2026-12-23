@@ -19,7 +19,7 @@ abstract class PosDao {
     @Query("SELECT * FROM food_items ORDER BY name COLLATE NOCASE")
     abstract fun observeFoodItems(): Flow<List<FoodItemEntity>>
 
-    @Query("SELECT * FROM pos_tables ORDER BY number")
+    @Query("SELECT * FROM pos_tables WHERE archived = 0 ORDER BY number COLLATE NOCASE")
     abstract fun observeTables(): Flow<List<PosTableEntity>>
 
     @Query("SELECT * FROM orders WHERE status = 'UNPAID' ORDER BY createdAtMillis")
@@ -38,8 +38,8 @@ abstract class PosDao {
     @Query("UPDATE orders SET tableId = :tableId WHERE id = :id AND status = 'UNPAID'")
     protected abstract suspend fun updateOrderTable(id: String, tableId: String?): Int
 
-    @Query("SELECT COUNT(*) FROM pos_tables WHERE number = :number COLLATE NOCASE")
-    protected abstract suspend fun tableNumberCount(number: String): Int
+    @Query("SELECT COUNT(*) FROM pos_tables WHERE number = :number COLLATE NOCASE AND archived = 0 AND id != :excludedId")
+    protected abstract suspend fun tableNumberCount(number: String, excludedId: String): Int
 
     @Insert
     protected abstract suspend fun insertTable(table: PosTableEntity)
@@ -70,15 +70,77 @@ abstract class PosDao {
     }
 
     @Transaction
-    open suspend fun createTableForBoard(number: String, name: String): String {
+    open suspend fun createTable(number: String, name: String): String {
         val cleanNumber = number.trim()
         val cleanName = name.trim().ifEmpty { "Table $cleanNumber" }
         require(cleanNumber.isNotEmpty() && cleanNumber.length <= 20) { "Enter a table number of up to 20 characters." }
         require(cleanName.length <= 80) { "Enter a table name of up to 80 characters." }
-        require(tableNumberCount(cleanNumber) == 0) { "This table number already exists." }
+        require(tableNumberCount(cleanNumber, "") == 0) { "This table number already exists." }
         val table = PosTableEntity(number = cleanNumber, name = cleanName)
         insertTable(table)
         return table.id
+    }
+
+    @Query("SELECT * FROM pos_tables WHERE archived = 0 ORDER BY number COLLATE NOCASE")
+    protected abstract suspend fun activeTables(): List<PosTableEntity>
+
+    @Query("SELECT * FROM pos_tables WHERE id = :id AND archived = 0")
+    protected abstract suspend fun findActiveTable(id: String): PosTableEntity?
+
+    @Query("UPDATE pos_tables SET number = :number, name = :name WHERE id = :id AND archived = 0")
+    protected abstract suspend fun updateTableInfo(id: String, number: String, name: String): Int
+
+    @Query("UPDATE pos_tables SET occupied = :occupied WHERE id = :id AND archived = 0")
+    protected abstract suspend fun updateOccupancy(id: String, occupied: Boolean): Int
+
+    @Query("UPDATE pos_tables SET positionX = :x, positionY = :y WHERE id = :id AND archived = 0")
+    protected abstract suspend fun updateTablePosition(id: String, x: Float, y: Float): Int
+
+    @Query("SELECT COUNT(*) FROM orders WHERE tableId = :id AND status = 'UNPAID'")
+    protected abstract suspend fun activeOrdersForTable(id: String): Int
+
+    @Query("UPDATE pos_tables SET archived = 1 WHERE id = :id AND archived = 0")
+    protected abstract suspend fun archiveTableRecord(id: String): Int
+
+    @Transaction
+    open suspend fun updateTable(id: String, number: String, name: String) {
+        val cleanNumber = number.trim()
+        val cleanName = name.trim().ifEmpty { "Table $cleanNumber" }
+        require(cleanNumber.isNotEmpty() && cleanNumber.length <= 20) { "Enter a table number of up to 20 characters." }
+        require(cleanName.length <= 80) { "Enter a table name of up to 80 characters." }
+        require(tableNumberCount(cleanNumber, id) == 0) { "This table number already exists." }
+        check(updateTableInfo(id, cleanNumber, cleanName) == 1) { "Table no longer exists." }
+    }
+
+    open suspend fun setTableOccupied(id: String, occupied: Boolean) {
+        check(updateOccupancy(id, occupied) == 1) { "Table no longer exists." }
+    }
+
+    open suspend fun saveTablePosition(id: String, position: BoardPosition) {
+        require(position.x.isFinite() && position.y.isFinite() &&
+            position.x >= TABLE_MARGIN_DP && position.y >= TABLE_MARGIN_DP)
+        check(updateTablePosition(id, position.x, position.y) == 1) { "Table no longer exists." }
+    }
+
+    @Transaction
+    open suspend fun placeNewTables(columns: Int) {
+        require(columns > 0)
+        val tables = activeTables()
+        val occupied = tables.filter { it.positionX != 0f || it.positionY != 0f }
+            .map { BoardPosition(it.positionX, it.positionY) }.toMutableList()
+        for (table in tables.filter { it.positionX == 0f && it.positionY == 0f }) {
+            val position = findTablePosition(occupied, columns)
+            check(updateTablePosition(table.id, position.x, position.y) == 1)
+            occupied.add(position)
+        }
+    }
+
+    @Transaction
+    open suspend fun archiveTable(id: String) {
+        val table = findActiveTable(id) ?: throw IllegalStateException("Table no longer exists.")
+        require(activeOrdersForTable(id) == 0) { "This table has unpaid orders. Move or pay them first." }
+        require(!table.occupied) { "Mark the table vacant before removing it." }
+        check(archiveTableRecord(id) == 1) { "Table no longer exists." }
     }
 
     @Query("SELECT * FROM order_lines WHERE orderId = :orderId ORDER BY rowid")
@@ -99,7 +161,7 @@ abstract class PosDao {
     @Query("SELECT * FROM orders WHERE id = :id")
     protected abstract suspend fun findOrder(id: String): OrderEntity?
 
-    @Query("SELECT COUNT(*) FROM pos_tables WHERE id = :id")
+    @Query("SELECT COUNT(*) FROM pos_tables WHERE id = :id AND archived = 0")
     protected abstract suspend fun tableExists(id: String): Int
 
     @Insert
@@ -215,7 +277,7 @@ abstract class PosDao {
 @Database(
     entities = [CategoryEntity::class, FoodItemEntity::class, PosTableEntity::class,
         OrderEntity::class, OrderLineEntity::class, OrderChargeEntity::class, PaymentEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class PosDatabase : RoomDatabase() {
@@ -226,7 +288,7 @@ abstract class PosDatabase : RoomDatabase() {
 
         fun get(context: Context): PosDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, PosDatabase::class.java, "nasipadang.db")
-                .build().also { instance = it }
+                .addMigrations(MIGRATION_1_2).build().also { instance = it }
         }
     }
 }

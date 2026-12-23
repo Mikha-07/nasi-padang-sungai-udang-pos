@@ -1,5 +1,6 @@
 package com.nasipadang.pos.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -37,7 +38,8 @@ data class PosTableEntity(
     val name: String,
     val occupied: Boolean = false,
     val positionX: Float = 0f,
-    val positionY: Float = 0f
+    val positionY: Float = 0f,
+    @ColumnInfo(defaultValue = "0") val archived: Boolean = false
 )
 
 @Entity(

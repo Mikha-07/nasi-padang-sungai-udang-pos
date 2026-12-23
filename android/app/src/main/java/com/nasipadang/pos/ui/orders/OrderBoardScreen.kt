@@ -163,7 +163,7 @@ private fun MoveTableDialog(dao: PosDao, order: OrderEntity, tables: List<PosTab
                 scope.launch {
                     try {
                         if (adding) {
-                            selected = dao.createTableForBoard(number, name)
+                            selected = dao.createTable(number, name)
                             number = ""
                             name = ""
                             adding = false

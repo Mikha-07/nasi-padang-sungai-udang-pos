@@ -19,8 +19,8 @@ class PaperBoardDatabaseTest {
         val database = Room.inMemoryDatabaseBuilder(context, PosDatabase::class.java).build()
         try {
             val dao = database.posDao()
-            val tableA = dao.createTableForBoard("1", "")
-            val tableB = dao.createTableForBoard("2", "")
+            val tableA = dao.createTable("1", "")
+            val tableB = dao.createTable("2", "")
             val first = dao.createQuickOrder(600, null, tableA)
             val second = dao.createQuickOrder(400, null, tableA)
             dao.placeNewBoardOrders(2)

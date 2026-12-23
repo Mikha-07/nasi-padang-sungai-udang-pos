@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#713b27">
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="stylesheet" href="/static/style.css">
+  <title>Nasi Padang Sungai Udang</title>
+</head>
+<body>
+  <header>
+    <div><small>Management dashboard</small><h1>Nasi Padang Sungai Udang</h1></div>
+    <div class="actions">
+      <label class="button">Import tablet snapshot<input id="import" type="file" accept=".json,application/json" hidden></label>
+      <button id="catalog">Export menu</button>
+      <button id="backup">Export snapshot</button>
+      <button id="sync">Save to local service</button>
+      <button id="reload">Reload service copy</button>
+    </div>
+  </header>
+  <nav id="nav" aria-label="Dashboard sections"></nav>
+  <p id="status" role="status" aria-live="polite"></p>
+  <main id="main"></main>
+  <dialog id="dialog"></dialog>
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

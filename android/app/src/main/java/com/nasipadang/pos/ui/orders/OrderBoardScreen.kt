@@ -32,6 +32,7 @@ import com.nasipadang.pos.data.PaymentMethod
 import com.nasipadang.pos.data.PosDao
 import com.nasipadang.pos.data.PosTableEntity
 import com.nasipadang.pos.data.formatRinggit
+import com.nasipadang.pos.ui.history.ReasonDialog
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -82,6 +83,7 @@ private fun OrderDetails(dao: PosDao, order: OrderEntity, onDismiss: () -> Unit,
     var saving by remember { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    var cancelling by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
         title = { Text("Order ${orderReference(order.id)}") },
@@ -100,6 +102,7 @@ private fun OrderDetails(dao: PosDao, order: OrderEntity, onDismiss: () -> Unit,
                 }
                 Text("Total  ${formatRinggit(order.totalSen)}", style = MaterialTheme.typography.titleLarge)
                 OutlinedButton(enabled = !saving, onClick = onMove) { Text("Move to table") }
+                TextButton(enabled = !saving, onClick = { cancelling = true }) { Text("Cancel order") }
                 ChoiceField("Payment method", PaymentMethod.entries.map { it.name to it.label }, method.name) {
                     method = PaymentMethod.valueOf(it)
                 }
@@ -127,6 +130,10 @@ private fun OrderDetails(dao: PosDao, order: OrderEntity, onDismiss: () -> Unit,
         },
         dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Close") } }
     )
+    if (cancelling) ReasonDialog("Cancel unpaid order", "Cancel order", onDismiss = { cancelling = false }) { reason ->
+        dao.cancelOrder(order.id, reason)
+        onDismiss()
+    }
 }
 
 @Composable

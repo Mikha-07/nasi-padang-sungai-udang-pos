@@ -26,6 +26,65 @@ abstract class PosDao {
     abstract fun observeUnpaidOrders(): Flow<List<OrderEntity>>
 
     @Transaction
+    @Query("SELECT * FROM orders WHERE status != 'UNPAID' ORDER BY createdAtMillis DESC")
+    abstract fun observeHistory(): Flow<List<TransactionRecord>>
+
+    @Query("UPDATE orders SET status = :status, statusReason = :reason, statusChangedAtMillis = :time WHERE id = :id AND status = :previous")
+    protected abstract suspend fun changeOrderStatus(id: String, previous: OrderStatus, status: OrderStatus, reason: String, time: Long): Int
+
+    open suspend fun cancelOrder(id: String, reason: String) {
+        val cleaned = reason.trim()
+        require(cleaned.isNotEmpty() && cleaned.length <= 200) { "Enter a reason of up to 200 characters." }
+        check(changeOrderStatus(id, OrderStatus.UNPAID, OrderStatus.CANCELLED, cleaned, System.currentTimeMillis()) == 1) {
+            "Only unpaid orders can be cancelled."
+        }
+    }
+
+    open suspend fun refundOrder(id: String, reason: String) {
+        val cleaned = reason.trim()
+        require(cleaned.isNotEmpty() && cleaned.length <= 200) { "Enter a reason of up to 200 characters." }
+        check(changeOrderStatus(id, OrderStatus.PAID, OrderStatus.REFUNDED, cleaned, System.currentTimeMillis()) == 1) {
+            "Only paid orders can be refunded."
+        }
+    }
+
+    @Query("SELECT * FROM categories ORDER BY name")
+    protected abstract suspend fun allCategories(): List<CategoryEntity>
+
+    @Query("SELECT * FROM food_items ORDER BY name")
+    protected abstract suspend fun allFoods(): List<FoodItemEntity>
+
+    @Query("SELECT * FROM categories WHERE id = :id")
+    protected abstract suspend fun findCategory(id: String): CategoryEntity?
+
+    @Transaction
+    @Query("SELECT * FROM orders ORDER BY createdAtMillis")
+    protected abstract suspend fun allOrderRecords(): List<TransactionRecord>
+
+    @Transaction
+    open suspend fun readSnapshot(): PosSnapshot =
+        PosSnapshot(allCategories(), allFoods(), activeTables(), allOrderRecords())
+
+    @Query("DELETE FROM food_items")
+    protected abstract suspend fun clearFoods()
+
+    @Query("DELETE FROM categories")
+    protected abstract suspend fun clearCategories()
+
+    @Transaction
+    open suspend fun replaceCatalog(catalog: CatalogBundle) {
+        clearFoods()
+        clearCategories()
+        importCatalog(catalog)
+    }
+
+    @Transaction
+    open suspend fun importCatalog(catalog: CatalogBundle) {
+        for (category in catalog.categories) saveCategory(category, findCategory(category.id) == null)
+        for (food in catalog.foods) saveFood(food, findFood(food.id) == null)
+    }
+
+    @Transaction
     @Query("SELECT * FROM orders WHERE status = 'UNPAID' ORDER BY createdAtMillis, id")
     abstract fun observeBoardOrders(): Flow<List<BoardOrder>>
 
@@ -277,7 +336,7 @@ abstract class PosDao {
 @Database(
     entities = [CategoryEntity::class, FoodItemEntity::class, PosTableEntity::class,
         OrderEntity::class, OrderLineEntity::class, OrderChargeEntity::class, PaymentEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class PosDatabase : RoomDatabase() {
@@ -288,7 +347,7 @@ abstract class PosDatabase : RoomDatabase() {
 
         fun get(context: Context): PosDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, PosDatabase::class.java, "nasipadang.db")
-                .addMigrations(MIGRATION_1_2).build().also { instance = it }
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
         }
     }
 }

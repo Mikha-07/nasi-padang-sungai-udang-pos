@@ -3,6 +3,7 @@ package com.nasipadang.pos
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
+import com.nasipadang.pos.data.MIGRATION_2_3
 import com.nasipadang.pos.data.MIGRATION_1_2
 import com.nasipadang.pos.data.PosDatabase
 import kotlinx.coroutines.flow.first
@@ -44,7 +45,7 @@ class TableMigrationTest {
             } finally {
                 legacy.close()
             }
-            val database = Room.databaseBuilder(context, PosDatabase::class.java, name).addMigrations(MIGRATION_1_2).build()
+            val database = Room.databaseBuilder(context, PosDatabase::class.java, name).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
             try {
                 val table = database.posDao().observeTables().first().single()
                 assertEquals("table1", table.id)

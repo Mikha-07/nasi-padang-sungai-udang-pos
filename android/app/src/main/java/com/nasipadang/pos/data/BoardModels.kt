@@ -8,3 +8,10 @@ data class BoardOrder(
     @Relation(parentColumn = "id", entityColumn = "orderId") val lines: List<OrderLineEntity>,
     @Relation(parentColumn = "id", entityColumn = "orderId") val charges: List<OrderChargeEntity>
 )
+
+data class TransactionRecord(
+    @Embedded val order: OrderEntity,
+    @Relation(parentColumn = "id", entityColumn = "orderId") val lines: List<OrderLineEntity>,
+    @Relation(parentColumn = "id", entityColumn = "orderId") val charges: List<OrderChargeEntity>,
+    @Relation(parentColumn = "id", entityColumn = "orderId") val payment: PaymentEntity?
+)

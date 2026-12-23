@@ -1,0 +1,16 @@
+{
+  "name": "Nasi Padang Sungai Udang Dashboard",
+  "short_name": "Nasi Padang",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8f3e8",
+  "theme_color": "#713b27",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

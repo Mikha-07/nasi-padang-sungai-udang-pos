@@ -21,6 +21,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.nasipadang.pos.data.PosDatabase
+import com.nasipadang.pos.ui.assistant.AssistantScreen
+import com.nasipadang.pos.ui.exchange.DataExchangeScreen
+import com.nasipadang.pos.ui.history.HistoryScreen
+import com.nasipadang.pos.ui.reports.ReportsScreen
 import com.nasipadang.pos.ui.menu.MenuScreen
 import com.nasipadang.pos.ui.orders.NewOrderScreen
 import com.nasipadang.pos.ui.orders.OrderBoardScreen
@@ -28,7 +32,7 @@ import com.nasipadang.pos.ui.tables.TablesScreen
 import com.nasipadang.pos.ui.theme.NasiPadangPOSTheme
 
 private enum class Screen(val label: String) {
-    BOARD("Board"), MENU("Menu"), TABLES("Tables"), REPORTS("Reports")
+    BOARD("Board"), MENU("Menu"), TABLES("Tables"), HISTORY("History"), REPORTS("Reports"), ASSISTANT("Ask")
 }
 
 class MainActivity : ComponentActivity() {
@@ -48,11 +52,12 @@ class MainActivity : ComponentActivity() {
 private fun PosHome(database: PosDatabase) {
     var screen by rememberSaveable { mutableStateOf(Screen.BOARD) }
     var creatingOrder by rememberSaveable { mutableStateOf(false) }
+    var exchanging by rememberSaveable { mutableStateOf(false) }
     val dao = database.posDao()
 
     Scaffold(
         bottomBar = {
-            if (!creatingOrder) {
+            if (!creatingOrder && !exchanging) {
                 NavigationBar {
                     Screen.entries.forEach { destination ->
                         NavigationBarItem(
@@ -71,7 +76,7 @@ private fun PosHome(database: PosDatabase) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text("Nasi Padang Sungai Udang", style = MaterialTheme.typography.titleMedium)
-            Text(if (creatingOrder) "New order" else screen.label, style = MaterialTheme.typography.headlineLarge)
+            Text(if (creatingOrder) "New order" else if (exchanging) "Data exchange" else screen.label, style = MaterialTheme.typography.headlineLarge)
             when (screen) {
                 Screen.BOARD -> if (creatingOrder) {
                     NewOrderScreen(dao, onClose = { creatingOrder = false }, modifier = Modifier.weight(1f))
@@ -80,7 +85,13 @@ private fun PosHome(database: PosDatabase) {
                 }
                 Screen.MENU -> MenuScreen(dao, Modifier.weight(1f))
                 Screen.TABLES -> TablesScreen(dao, Modifier.weight(1f))
-                Screen.REPORTS -> Text("Sales reports will be added in a later phase.")
+                Screen.HISTORY -> HistoryScreen(dao, Modifier.weight(1f))
+                Screen.REPORTS -> if (exchanging) {
+                    DataExchangeScreen(dao, onClose = { exchanging = false }, modifier = Modifier.weight(1f))
+                } else {
+                    ReportsScreen(dao, Modifier.weight(1f), onExchange = { exchanging = true })
+                }
+                Screen.ASSISTANT -> AssistantScreen(dao, Modifier.weight(1f))
             }
         }
     }

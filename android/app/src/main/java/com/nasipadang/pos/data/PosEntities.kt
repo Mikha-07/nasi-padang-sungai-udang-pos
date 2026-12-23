@@ -56,7 +56,9 @@ data class OrderEntity(
     val totalSen: Long,
     val createdAtMillis: Long = System.currentTimeMillis(),
     val paperX: Float = 0f,
-    val paperY: Float = 0f
+    val paperY: Float = 0f,
+    val statusReason: String? = null,
+    val statusChangedAtMillis: Long? = null
 )
 
 // Keep the name and price as sold so later menu edits do not change history.

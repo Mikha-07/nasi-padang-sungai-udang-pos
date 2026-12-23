@@ -1,0 +1,207 @@
+const $=id=>document.getElementById(id);
+const main=$("main"), dialog=$("dialog");
+const empty=()=>({format:"nasipadang-snapshot",version:1,exportedAtMillis:Date.now(),categories:[],foods:[],tables:[],orders:[]});
+let state={data:empty(),revision:0,dirty:false}, section="Overview", period="DAY", offset=0, historyStatus="ALL", from="", to="", question="", answer="";
+const money=n=>(n<0?"-":"")+"RM"+(Math.floor(Math.abs(n)/100))+"."+String(Math.abs(n)%100).padStart(2,"0");
+const dayFmt=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kuala_Lumpur",year:"numeric",month:"2-digit",day:"2-digit"});
+function day(ms=Date.now()){const p=Object.fromEntries(dayFmt.formatToParts(new Date(ms)).map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;}
+function shift(d,n){const v=new Date(d+"T12:00:00Z");v.setUTCDate(v.getUTCDate()+n);return v.toISOString().slice(0,10);}
+function monthShift(d,n){const v=new Date(d.slice(0,7)+"-01T12:00:00Z");v.setUTCMonth(v.getUTCMonth()+n);return v.toISOString().slice(0,10);}
+function range(p,off,today=day()){
+  if(p==="DAY"){const a=shift(today,off);return [a,shift(a,1)];}
+  if(p==="WEEK"){const w=new Date(today+"T12:00:00Z").getUTCDay();const a=shift(today,-((w+6)%7)+off*7);return [a,shift(a,7)];}
+  const a=monthShift(today,off);return [a,monthShift(a,1)];
+}
+function summary(data,[start,end]){
+  let gross=0,refund=0,count=0;const items=new Map();
+  const inRange=t=>t!=null&&day(t)>=start&&day(t)<end;
+  for(const o of data.orders){
+    if(!["PAID","REFUNDED"].includes(o.status)||!o.payment)continue;
+    if(inRange(o.payment.paidAtMillis)){
+      gross+=o.payment.amountSen;count++;
+      for(const l of o.lines||[]){
+        const x=items.get(l.foodItemId)||{id:l.foodItemId,name:l.itemName,qty:0,revenue:0};
+        x.qty+=l.quantity;x.revenue+=l.quantity*l.unitPriceSen;items.set(l.foodItemId,x);
+      }
+    }
+    if(o.status==="REFUNDED"&&inRange(o.statusChangedAtMillis))refund+=o.payment.amountSen;
+  }
+  return {gross,refund,net:gross-refund,count,average:count?Math.round(gross/count):0,items:[...items.values()]};
+}
+function node(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
+function button(label,fn,cls){const b=node("button",label,cls);b.type="button";b.onclick=fn;return b;}
+function row(...children){const r=node("div",null,"row");r.append(...children);return r;}
+function card(title){const c=node("section",null,"card");if(title)c.append(node("h2",title));return c;}
+function status(t){$("status").textContent=t;}
+function saveFile(name,data){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));const a=node("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+function dbOpen(){return new Promise((resolve,reject)=>{const r=indexedDB.open("nasi-dashboard",1);r.onupgradeneeded=()=>r.result.createObjectStore("state");r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
+async function dbGet(){const db=await dbOpen();return new Promise((resolve,reject)=>{const tx=db.transaction("state","readonly");const r=tx.objectStore("state").get("workspace");r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);tx.oncomplete=()=>db.close();});}
+async function persist(){const db=await dbOpen();return new Promise((resolve,reject)=>{const tx=db.transaction("state","readwrite");tx.objectStore("state").put(state,"workspace");tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>{db.close();reject(tx.error);};});}
+async function changed(){state.dirty=true;await persist();render();status("Changes saved in this browser. Save to the local service when available.");}
+function validate(data){
+  if(!data||data.format!=="nasipadang-snapshot"||data.version!==1||!["categories","foods","tables","orders"].every(k=>Array.isArray(data[k])))throw Error("Unsupported snapshot.");
+  for(const k of ["categories","foods","tables","orders"])if(data[k].some(x=>!x||typeof x.id!=="string")||new Set(data[k].map(x=>x.id)).size!==data[k].length)throw Error("Invalid IDs.");
+  return data;
+}
+function mergeSnapshot(incoming,keepMenu){
+  validate(incoming);const old=state.data;
+  const orders=new Map(old.orders.map(o=>[o.id,o]));
+  const rank={UNPAID:0,PAID:1,CANCELLED:1,REFUNDED:2};
+  for(const o of incoming.orders){const prev=orders.get(o.id);if(!prev||(rank[o.status]??0)>=(rank[prev.status]??0))orders.set(o.id,o);}
+  const tables=new Map(old.tables.map(t=>[t.id,t]));incoming.tables.forEach(t=>tables.set(t.id,t));
+  state.data={...incoming,categories:keepMenu?old.categories:incoming.categories,foods:keepMenu?old.foods:incoming.foods,
+    tables:[...tables.values()],orders:[...orders.values()]};
+}
+async function loadRemote(){
+  const r=await fetch("/api/workspace");if(!r.ok)throw Error("Local service unavailable.");
+  const remote=await r.json();if(remote.data)validate(remote.data);return remote;
+}
+async function sync(){
+  if(!state.dirty){status("No unsaved changes.");return;}
+  try{
+    const r=await fetch("/api/workspace",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({revision:state.revision,data:state.data})});
+    if(r.status===409){status("The service has a newer copy. Export your snapshot before reloading.");return;}
+    if(!r.ok)throw Error("Save failed.");
+    state.revision=(await r.json()).revision;state.dirty=false;await persist();status("Saved to the local service.");
+  }catch(e){status("Local service unavailable. Your browser copy is retained.");}
+}
+function showDialog(title,contents,actions){
+  dialog.replaceChildren(node("h2",title),...contents,...actions,button("Close",()=>dialog.close()));dialog.showModal();
+}
+function field(label,value="",type="text"){
+  const wrap=node("label",null,"field"), input=node("input");input.type=type;input.value=value;wrap.append(node("span",label),input);return [wrap,input];
+}
+function editCategory(c){
+  const [f,input]=field("Category name",c?.name||"");
+  showDialog(c?"Edit category":"Add category",[f],[button("Save",async()=>{
+    const name=input.value.trim();if(!name||name.length>80){input.setCustomValidity("Enter up to 80 characters.");input.reportValidity();return;}
+    if(state.data.categories.some(x=>x.id!==c?.id&&x.name.toLowerCase()===name.toLowerCase())){status("Category already exists.");return;}
+    if(c)c.name=name;else state.data.categories.push({id:crypto.randomUUID(),name});
+    dialog.close();await changed();
+  })]);input.oninput=()=>input.setCustomValidity("");
+}
+function parseMoney(s){if(!/^\d{1,6}(\.\d{1,2})?$/.test(s.trim()))return null;const [a,b=""]=s.trim().split(".");const n=Number(a)*100+Number(b.padEnd(2,"0"));return n>0?n:null;}
+function editFood(f){
+  if(!state.data.categories.length){status("Add a category first.");return;}
+  const [n,name]=field("Food name",f?.name||"");
+  const [p,price]=field("Price (RM)",f?(f.priceSen/100).toFixed(2):"");price.inputMode="decimal";
+  const catWrap=node("label",null,"field"), cat=node("select");catWrap.append(node("span","Category"),cat);
+  state.data.categories.forEach(c=>{const o=node("option",c.name);o.value=c.id;cat.append(o);});if(f)cat.value=f.categoryId;
+  const enabled=node("label",null,"field"), check=node("input");check.type="checkbox";check.checked=f?f.enabled:true;enabled.append(node("span","Available"),check);
+  showDialog(f?"Edit food":"Add food",[n,p,catWrap,enabled],[button("Save",async()=>{
+    const label=name.value.trim(),sen=parseMoney(price.value);
+    if(!label||label.length>80||sen==null){status("Enter a valid food name and price.");return;}
+    if(state.data.foods.some(x=>x.id!==f?.id&&x.categoryId===cat.value&&x.name.toLowerCase()===label.toLowerCase())){status("Food already exists in this category.");return;}
+    const value={id:f?.id||crypto.randomUUID(),categoryId:cat.value,name:label,priceSen:sen,enabled:check.checked};
+    if(f)Object.assign(f,value);else state.data.foods.push(value);dialog.close();await changed();
+  })]);
+}
+function overview(){
+  const r=range(period,offset),s=summary(state.data,r),prev=summary(state.data,range(period,offset-1));
+  main.append(node("h2","Sales overview"),row(...["DAY","WEEK","MONTH"].map(p=>button(p.toLowerCase(),()=>{period=p;offset=0;render();},p===period?"active":""))));
+  main.append(row(button("Previous",()=>{offset--;render();}),node("strong",r[0]+" to "+shift(r[1],-1)),button("Next",()=>{offset=Math.min(0,offset+1);render();})));
+  const grid=node("div",null,"grid");
+  for(const [label,value] of [["Gross sales",money(s.gross)],["Refunds",money(s.refund)],["Net sales",money(s.net)],["Payments",s.count],["Average payment",money(s.average)]]){
+    const c=card();c.append(node("div",label,"muted"),node("div",String(value),"metric"));grid.append(c);
+  }
+  main.append(grid,node("p","Previous period net: "+money(prev.net)+" · Change: "+money(s.net-prev.net),"muted"));
+  const c=card("Itemised sales before refunds");
+  if(!s.items.length)c.append(node("p","No itemised sales in this period."));
+  for(const x of s.items.sort((a,b)=>b.qty-a.qty))c.append(node("p",x.name+" · "+x.qty+" portions · "+money(x.revenue)));
+  main.append(c,node("p","Quick totals do not include food quantities. Discounts and ingredient costs are not recorded yet.","muted"));
+  if(period!=="DAY"){
+    const values=[];for(let d=r[0];d<r[1];d=shift(d,1))values.push([d,summary(state.data,[d,shift(d,1)]).gross]);
+    const max=Math.max(1,...values.map(x=>x[1])),chart=card("Gross sales by day");
+    for(const [d,v] of values){const bar=node("div",null,"bar"),span=node("span");span.style.width=(v/max*100)+"%";bar.append(span);chart.append(node("p",d+" · "+money(v)),bar);}
+    main.append(chart);
+  }
+}
+function history(){
+  main.append(node("h2","Transaction history"));
+  const select=node("select");for(const v of ["ALL","PAID","CANCELLED","REFUNDED"]){const o=node("option",v);o.value=v;select.append(o);}select.value=historyStatus;select.onchange=()=>{historyStatus=select.value;render();};
+  const [a,ai]=field("From",from,"date"),[b,bi]=field("To",to,"date");
+  ai.onchange=()=>{from=ai.value;render();};bi.onchange=()=>{to=bi.value;render();};main.append(row(select,a,b));
+  const list=state.data.orders.filter(o=>o.status!=="UNPAID"&&(historyStatus==="ALL"||o.status===historyStatus))
+    .filter(o=>{const d=day(o.statusChangedAtMillis||o.payment?.paidAtMillis||o.createdAtMillis);return (!from||d>=from)&&(!to||d<=to);})
+    .sort((a,b)=>(b.statusChangedAtMillis||b.payment?.paidAtMillis||b.createdAtMillis)-(a.statusChangedAtMillis||a.payment?.paidAtMillis||a.createdAtMillis));
+  if(!list.length)main.append(node("p","No matching transactions."));
+  for(const o of list){const c=card("Order "+o.id.slice(0,8).toUpperCase());c.append(node("p",o.status+" · "+day(o.statusChangedAtMillis||o.payment?.paidAtMillis||o.createdAtMillis)+" · "+money(o.totalSen)),button("Details",()=>orderDetails(o)));main.append(c);}
+}
+function orderDetails(o){
+  const lines=(o.lines||[]).map(l=>node("p",l.quantity+" × "+l.itemName+" · "+money(l.quantity*l.unitPriceSen)));
+  const charges=(o.charges||[]).map(c=>node("p",c.description+" · "+money(c.amountSen)));
+  showDialog("Order "+o.id.slice(0,8).toUpperCase(),[node("p",o.status),...lines,...charges,node("p",o.description||""),node("strong","Total "+money(o.totalSen)),node("p",o.payment?"Payment: "+o.payment.method:"No payment"),node("p",o.statusReason||"")],[]);
+}
+function menu(){
+  main.append(node("h2","Menu management"),row(button("Add category",()=>editCategory(null)),button("Add food",()=>editFood(null))));
+  for(const c of state.data.categories){
+    const box=card(c.name);box.append(button("Edit category",()=>editCategory(c)));
+    for(const f of state.data.foods.filter(x=>x.categoryId===c.id)){
+      box.append(row(node("span",f.name+" · "+money(f.priceSen)+(f.enabled?"":" · Disabled")),button("Edit",()=>editFood(f))));
+    }main.append(box);
+  }
+  if(!state.data.categories.length)main.append(node("p","Import a tablet snapshot or add a category."));
+  main.append(node("p","Export the menu and import it on the tablet to apply changes.","muted"));
+}
+function ask(q){
+  const text=q.trim().toLowerCase(),has=(...words)=>words.some(w=>text.includes(w));
+  const p=has("month","bulan")?"MONTH":has("week","minggu")?"WEEK":"DAY";
+  const off=has("yesterday","semalam","last week","last month","minggu lepas","bulan lepas")?-1:0;
+  const r=range(p,off),s=summary(state.data,r),label=r[0]+" to "+shift(r[1],-1);
+  if(has("compare","banding")&&has("today","hari ini")&&has("yesterday","semalam")){
+    const a=summary(state.data,range("DAY",0)),b=summary(state.data,range("DAY",-1));
+    return "Net sales today "+money(a.net)+", yesterday "+money(b.net)+", change "+money(a.net-b.net)+".";
+  }
+  if(has("average","purata","avg"))return s.count?"Average payment for "+label+": "+money(s.average)+".":"No payments recorded for "+label+".";
+  const food=state.data.foods.filter(f=>text.includes(f.name.toLowerCase())).sort((a,b)=>b.name.length-a.name.length)[0];
+  if(food&&has("how many","portion","berapa","quantity","pcs")){
+    const n=s.items.find(x=>x.id===food.id)?.qty||0;return food.name+": "+n+" portions for "+label+", before refunds.";
+  }
+  if(has("top","best","highest","terlaris","paling")){
+    const revenue=has("revenue","hasil","ringgit"),top=s.items.sort((a,b)=>revenue?b.revenue-a.revenue:b.qty-a.qty)[0];
+    return top?top.name+" led for "+label+": "+top.qty+" portions, "+money(top.revenue)+" before refunds.":"No itemised sales for "+label+".";
+  }
+  if(has("refund","pulangan"))return "Full refunds for "+label+": "+money(s.refund)+".";
+  if(has("sales","jualan","earn","revenue","gross","net"))return "For "+label+", gross "+money(s.gross)+", refunds "+money(s.refund)+", net "+money(s.net)+" across "+s.count+" payments.";
+  return "Ask about sales, refunds, average payments, top foods or portions.";
+}
+function assistant(){
+  main.append(node("h2","Sales assistant"));
+  const [f,input]=field("Your question",question);input.oninput=()=>question=input.value;
+  main.append(f,button("Ask",()=>{answer=ask(question);render();}));
+  if(answer){const c=card("Answer");c.append(node("p",answer));main.append(c);}
+  for(const q of ["What is our top-selling lauk today?","How much did we earn this week?","Compare today with yesterday","What is the average payment this month?"])
+    main.append(button(q,()=>{question=q;answer=ask(q);render();}));
+}
+function render(){
+  $("nav").replaceChildren(...["Overview","History","Menu","Assistant"].map(s=>button(s,()=>{section=s;render();},s===section?"active":"")));
+  main.replaceChildren();({Overview:overview,History:history,Menu:menu,Assistant:assistant}[section])();
+}
+$("import").onchange=async e=>{
+  const file=e.target.files[0];e.target.value="";if(!file)return;
+  try{
+    const incoming=validate(JSON.parse(await file.text()));
+    const hasMenu=state.data.categories.length||state.data.foods.length;
+    const keep=hasMenu?confirm("Keep the dashboard menu? Choose Cancel to use the tablet menu."):false;
+    mergeSnapshot(incoming,keep);await changed();status("Tablet snapshot imported. Save to the local service when ready.");
+  }catch(err){status("Import failed: "+err.message);}
+};
+$("catalog").onclick=()=>saveFile("nasipadang-catalog.json",{format:"nasipadang-catalog",version:1,categories:state.data.categories,foods:state.data.foods});
+$("backup").onclick=()=>saveFile("nasipadang-snapshot.json",state.data);
+$("sync").onclick=sync;
+$("reload").onclick=async()=>{
+  if(state.dirty&&!confirm("Discard unsaved browser changes and load the service copy? Export a snapshot first if needed."))return;
+  try{
+    const remote=await loadRemote();
+    state={data:remote.data||empty(),revision:remote.revision,dirty:false};
+    await persist();render();status("Service copy loaded.");
+  }catch(e){status("Could not load the service copy. Your browser copy is retained.");}
+};
+window.addEventListener("online",()=>{if(state.dirty)status("Connection restored. Save your changes to the local service.");});
+async function start(){
+  try{const cached=await dbGet();if(cached)state=cached;}catch(e){status("Browser storage is unavailable.");}
+  render();
+  if(!state.dirty){try{const remote=await loadRemote();if(remote.data){state={data:remote.data,revision:remote.revision,dirty:false};await persist();render();}else{state.revision=remote.revision;await persist();}}catch(e){status("Offline. Showing the last saved browser copy.");}}
+  if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
+}
+start();

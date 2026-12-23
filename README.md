@@ -15,6 +15,8 @@ Open `android` in Android Studio and run the app on a tablet. The debug APK is b
 
 In the order picker, search by food or category, browse category chips, or use Popular for frequently ordered foods. Tap a food card or its plus button to add it, then review the total before saving.
 
+To print sales, open Reports, select the period and date, then tap Print report. The Android print dialog also offers Save as PDF. The dashboard has a Print report button on Sales overview.
+
 The tablet stores its data locally and continues taking orders without an internet connection. Export a snapshot from Reports → Data exchange to keep a separate copy.
 
 J-POS uses the supplied logo throughout the tablet and dashboard. Food photos appear in the order picker and travel with menu exports and snapshots. Existing foods can remain photo-free.

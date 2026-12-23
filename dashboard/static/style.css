@@ -34,3 +34,12 @@ button.primary{background:#b83c16;color:#fff;border-color:#b83c16}
 .food-row>span:not(.food-placeholder){flex:1;font-weight:600}
 [hidden]{display:none!important}
 main>input[aria-label="Find food"]{width:min(100%,420px);margin-bottom:.5rem}
+@media print{
+  body,:root{background:white;color:#172a3a}
+  header{padding:0 0 .6rem;border-bottom:1px solid #aaa}
+  header .actions,nav,#status,button,dialog{display:none!important}
+  main{padding:.6rem 0;max-width:none}
+  .card{box-shadow:none;break-inside:avoid;border:1px solid #ccc;background:white}
+  .grid{grid-template-columns:repeat(3,1fr)}
+  .bar{print-color-adjust:exact}
+}

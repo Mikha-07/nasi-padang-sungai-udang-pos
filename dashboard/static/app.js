@@ -124,7 +124,8 @@ function editFood(f){
 }
 function overview(){
   const r=range(period,offset),s=summary(state.data,r),prev=summary(state.data,range(period,offset-1));
-  main.append(node("h2","Sales overview"),row(...["DAY","WEEK","MONTH"].map(p=>button(p.toLowerCase(),()=>{period=p;offset=0;render();},p===period?"active":""))));
+  main.append(node("h2","Sales overview"),row(...["DAY","WEEK","MONTH"].map(p=>button(p.toLowerCase(),()=>{period=p;offset=0;render();},p===period?"active":"")),
+    button("Print report",()=>window.print(),"primary")));
   main.append(row(button("Previous",()=>{offset--;render();}),node("strong",r[0]+" to "+shift(r[1],-1)),button("Next",()=>{offset=Math.min(0,offset+1);render();})));
   const grid=node("div",null,"grid");
   for(const [label,value] of [["Gross sales",money(s.gross)],["Refunds",money(s.refund)],["Net sales",money(s.net)],["Payments",s.count],["Average payment",money(s.average)]]){

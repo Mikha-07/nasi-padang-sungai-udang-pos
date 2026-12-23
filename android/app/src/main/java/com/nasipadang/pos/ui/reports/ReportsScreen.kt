@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.nasipadang.pos.data.DateRange
 import com.nasipadang.pos.data.PosDao
@@ -47,8 +49,12 @@ fun ReportsScreen(dao: PosDao, modifier: Modifier = Modifier, onExchange: () -> 
     val days = remember(range) { generateSequence(range.start) { it.plusDays(1) }.takeWhile { it < range.endExclusive }.toList() }
     val daily = remember(records, days) { days.map { it to summarizeSales(records, DateRange(it, it.plusDays(1))).grossSen } }
     val maxDay = daily.maxOfOrNull { it.second } ?: 0L
+    val context = LocalContext.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = onExchange) { Text("Data exchange") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { printSalesReport(context, range, summary) }) { Text("Print report") }
+            TextButton(onClick = onExchange) { Text("Data exchange") }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ReportPeriod.entries.forEach { choice ->
                 FilterChip(selected = choice == period, onClick = { periodName = choice.name; offset = 0 },

@@ -33,6 +33,9 @@ async function main() {
     const context = await browser.newContext();
     const page = await context.newPage();
     await page.goto(url);
+    await page.evaluate(() => { window.print = () => { window.printRequested = true; }; });
+    await page.getByRole("button", { name: "Print report" }).click();
+    assert.equal(await page.evaluate(() => window.printRequested), true);
     await page.locator("#import").setInputFiles({
       name: "snapshot.json", mimeType: "application/json",
       buffer: Buffer.from(JSON.stringify({ format: "nasipadang-snapshot", version: 1,

@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -45,6 +47,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -129,6 +133,7 @@ internal fun TableFloorPlan(
     var frontId by rememberSaveable { mutableStateOf<String?>(null) }
     var attempt by remember { mutableStateOf(0) }
     var failed by remember { mutableStateOf(false) }
+    var zoom by rememberSaveable { mutableStateOf(1f) }
     BoxWithConstraints(modifier) {
         val columns = ((maxWidth.value - TABLE_MARGIN_DP) / (TABLE_WIDTH_DP + TABLE_GAP_DP)).toInt().coerceIn(1, 8)
         LaunchedEffect(tables.map { it.id }, columns, attempt) {
@@ -148,9 +153,25 @@ internal fun TableFloorPlan(
             (placed.maxOfOrNull { it.positionX } ?: 0f) + TABLE_WIDTH_DP + TABLE_MARGIN_DP + 160f)
         val height = maxOf(maxHeight.value + 160f,
             (placed.maxOfOrNull { it.positionY } ?: 0f) + TABLE_HEIGHT_DP + TABLE_MARGIN_DP + 160f)
-        Box(Modifier.fillMaxSize().background(Color(0xFFE8DDC8), RoundedCornerShape(12.dp))) {
-            Box(Modifier.fillMaxSize().horizontalScroll(horizontal).verticalScroll(vertical)) {
-                Box(Modifier.size(width.dp, height.dp)) {
+        Column(Modifier.fillMaxSize()) {
+            if (!editable) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Table view", style = MaterialTheme.typography.labelLarge)
+                    TextButton(enabled = zoom > 0.5f, onClick = { zoom = (zoom - 0.25f).coerceAtLeast(0.5f) }) { Text("−") }
+                    Text("${(zoom * 100).toInt()}%")
+                    TextButton(enabled = zoom < 1.25f, onClick = { zoom = (zoom + 0.25f).coerceAtMost(1.25f) }) { Text("+") }
+                    TextButton(enabled = zoom != 1f, onClick = { zoom = 1f }) { Text("Reset") }
+                }
+            }
+            Box(Modifier.fillMaxSize().background(Color(0xFFE8DDC8), RoundedCornerShape(12.dp))) {
+                val scale = if (editable) 1f else zoom
+                Box(Modifier.fillMaxSize().horizontalScroll(horizontal).verticalScroll(vertical)) {
+                    Box(Modifier.size((width * scale).dp, (height * scale).dp)) {
+                    Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
+                        .requiredSize(width.dp, height.dp).graphicsLayer {
+                            scaleX = scale; scaleY = scale
+                            transformOrigin = TransformOrigin(0f, 0f)
+                        }) {
                     placed.forEach { table ->
                         key(table.id) {
                             TableTile(table, dao, width - TABLE_WIDTH_DP - TABLE_MARGIN_DP,
@@ -159,11 +180,13 @@ internal fun TableFloorPlan(
                                 orders = orders.filter { it.order.tableId == table.id }, editable = editable)
                         }
                     }
+                    }
+                    }
                 }
-            }
-            if (tables.isEmpty()) Text("No tables yet", Modifier.align(Alignment.Center), color = Color(0xFF493722))
-            if (failed) TextButton(onClick = { attempt++ }, modifier = Modifier.align(Alignment.Center)) {
-                Text("Retry placing tables")
+                if (tables.isEmpty()) Text("No tables yet", Modifier.align(Alignment.Center), color = Color(0xFF493722))
+                if (failed) TextButton(onClick = { attempt++ }, modifier = Modifier.align(Alignment.Center)) {
+                    Text("Retry placing tables")
+                }
             }
         }
     }

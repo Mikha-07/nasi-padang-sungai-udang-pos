@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.nasipadang.pos.data.MIGRATION_2_3
 import com.nasipadang.pos.data.MIGRATION_3_4
 import com.nasipadang.pos.data.MIGRATION_4_5
+import com.nasipadang.pos.data.MIGRATION_5_6
 import com.nasipadang.pos.data.OrderChannel
 import com.nasipadang.pos.data.MIGRATION_1_2
 import com.nasipadang.pos.data.PosDatabase
@@ -49,7 +50,7 @@ class TableMigrationTest {
                 legacy.close()
             }
             val database = Room.databaseBuilder(context, PosDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build()
             try {
                 val table = database.posDao().observeTables().first().single()
                 assertEquals("table1", table.id)

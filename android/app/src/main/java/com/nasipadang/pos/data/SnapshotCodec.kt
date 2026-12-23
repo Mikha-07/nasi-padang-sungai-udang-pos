@@ -7,7 +7,8 @@ data class PosSnapshot(
     val categories: List<CategoryEntity>,
     val foods: List<FoodItemEntity>,
     val tables: List<PosTableEntity>,
-    val orders: List<TransactionRecord>
+    val orders: List<TransactionRecord>,
+    val expenses: List<ExpenseEntity> = emptyList()
 )
 
 data class CatalogBundle(val categories: List<CategoryEntity>, val foods: List<FoodItemEntity>)
@@ -30,6 +31,7 @@ fun encodeSnapshot(snapshot: PosSnapshot): String = JSONObject()
         val o = r.order
         JSONObject().put("id", o.id).put("tableId", o.tableId ?: JSONObject.NULL)
             .put("kind", o.kind.name).put("status", o.status.name).put("channel", o.channel.name)
+            .put("deliveryPartner", o.deliveryPartner?.name).put("deliveryOtherName", o.deliveryOtherName)
             .put("description", o.description ?: JSONObject.NULL).put("totalSen", o.totalSen)
             .put("createdAtMillis", o.createdAtMillis).put("statusReason", o.statusReason ?: JSONObject.NULL)
             .put("statusChangedAtMillis", o.statusChangedAtMillis ?: JSONObject.NULL)
@@ -43,6 +45,9 @@ fun encodeSnapshot(snapshot: PosSnapshot): String = JSONObject()
             .put("charges", jsonArray(r.charges) { c ->
                 JSONObject().put("description", c.description).put("amountSen", c.amountSen)
             })
+    }).put("expenses", jsonArray(snapshot.expenses) { e ->
+        JSONObject().put("id", e.id).put("category", e.category.name).put("amountSen", e.amountSen)
+            .put("date", e.date).put("note", e.note).put("voided", e.voided).put("updatedAtMillis", e.updatedAtMillis)
     }).toString()
 
 fun decodeCatalog(text: String): CatalogBundle {
@@ -79,3 +84,15 @@ fun encodeCatalog(catalog: CatalogBundle): String = JSONObject()
     .put("foods", jsonArray(catalog.foods.sortedBy { it.id }, ::foodJson)).toString()
 
 fun PosSnapshot.catalog(): CatalogBundle = CatalogBundle(categories, foods)
+
+fun decodeExpenses(array: JSONArray): List<ExpenseEntity> = (0 until array.length()).map { i ->
+    val e = array.getJSONObject(i)
+    val id = e.getString("id")
+    val amount = e.getLong("amountSen")
+    val date = e.getString("date")
+    val note = e.optString("note", "")
+    require(id.isNotBlank() && id.length <= 80 && amount in 1..MAX_ORDER_SEN && note.length <= 200)
+    java.time.LocalDate.parse(date)
+    ExpenseEntity(id, ExpenseCategory.valueOf(e.getString("category")), amount, date, note,
+        e.optBoolean("voided", false), e.getLong("updatedAtMillis"))
+}

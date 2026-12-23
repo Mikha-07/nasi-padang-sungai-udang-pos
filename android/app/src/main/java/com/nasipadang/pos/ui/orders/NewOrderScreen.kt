@@ -55,6 +55,7 @@ import com.nasipadang.pos.data.DraftLine
 import com.nasipadang.pos.data.MAX_LINE_QUANTITY
 import com.nasipadang.pos.data.OrderKind
 import com.nasipadang.pos.data.OrderChannel
+import com.nasipadang.pos.data.DeliveryPartner
 import com.nasipadang.pos.data.PosDao
 import com.nasipadang.pos.data.PricedQuantity
 import com.nasipadang.pos.data.calculateTotal
@@ -112,6 +113,8 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
     var popularOnly by rememberSaveable { mutableStateOf(false) }
     var tableId by rememberSaveable(initialTableId) { mutableStateOf(initialTableId.orEmpty()) }
     var channel by rememberSaveable(initialChannel) { mutableStateOf(initialChannel) }
+    var partner by rememberSaveable { mutableStateOf<DeliveryPartner?>(null) }
+    var otherPartner by rememberSaveable { mutableStateOf("") }
     var showCharge by remember { mutableStateOf(false) }
     var showReview by rememberSaveable { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
@@ -125,7 +128,8 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
     val itemTotal = if (priced.size == quantities.size) calculateTotal(priced, charges.map { it.amountSen }) else null
     val total = if (kind == OrderKind.ITEMISED) itemTotal else parseRinggit(quickPrice)
     val hasDraft = quantities.isNotEmpty() || charges.isNotEmpty() || quickPrice.isNotBlank() ||
-        description.isNotBlank() || tableId != initialTableId.orEmpty() || channel != initialChannel
+        description.isNotBlank() || tableId != initialTableId.orEmpty() || channel != initialChannel ||
+        partner != null || otherPartner.isNotBlank()
     val goBack = { if (!saving) { if (hasDraft) confirmDiscard = true else onClose() } }
     BackHandler(onBack = goBack)
 
@@ -156,6 +160,18 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
                     if (channel == OrderChannel.DINE_IN) {
                         if (tables.isEmpty()) Text("Add a table in the floor plan first.")
                         else ChoiceField("Table", tables.map { it.id to "${it.number} · ${it.name}" }, tableId) { tableId = it }
+                    }
+                    if (channel == OrderChannel.DELIVERY) {
+                        Text("Delivery platform", style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DeliveryPartner.entries.forEach { option ->
+                                FilterChip(selected = partner == option, onClick = { partner = option; error = null },
+                                    label = { Text(option.label) })
+                            }
+                        }
+                        if (partner == DeliveryPartner.OTHER) OutlinedTextField(value = otherPartner,
+                            onValueChange = { otherPartner = it; error = null }, label = { Text("Platform name") },
+                            singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -273,6 +289,9 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
         Button(enabled = !saving, modifier = Modifier.fillMaxWidth(), onClick = {
             if (channel == OrderChannel.DINE_IN && tableId.isEmpty()) {
                 error = "Select a table for this dine-in order."
+            } else if (channel == OrderChannel.DELIVERY && (partner == null ||
+                    partner == DeliveryPartner.OTHER && (otherPartner.isBlank() || otherPartner.trim().length > 80))) {
+                error = "Choose a delivery platform and enter its name if needed."
             } else if (total == null) {
                 error = if (kind == OrderKind.ITEMISED) "Select food and check the total." else "Enter a valid total, such as 17.00."
             } else {
@@ -280,9 +299,9 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
                 scope.launch {
                     try {
                         if (kind == OrderKind.ITEMISED) {
-                            dao.createItemisedOrder(quantities.map { DraftLine(it.key, it.value) }, charges, tableId.ifEmpty { null }, channel)
+                            dao.createItemisedOrder(quantities.map { DraftLine(it.key, it.value) }, charges, tableId.ifEmpty { null }, channel, partner, otherPartner)
                         } else {
-                            dao.createQuickOrder(total, description, tableId.ifEmpty { null }, channel)
+                            dao.createQuickOrder(total, description, tableId.ifEmpty { null }, channel, partner, otherPartner)
                         }
                         onClose()
                     } catch (e: CancellationException) {

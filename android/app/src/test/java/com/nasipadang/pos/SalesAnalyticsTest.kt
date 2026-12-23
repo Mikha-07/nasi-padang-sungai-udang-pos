@@ -11,6 +11,26 @@ class SalesAnalyticsTest {
     private fun time(day: LocalDate) = day.atStartOfDay(RESTAURANT_ZONE).toInstant().toEpochMilli()
 
     @Test
+    fun breakdownGroupsDeliveryAndExcludesVoidedOrOutOfPeriodExpenses() {
+        val order = OrderEntity(id = "delivery", tableId = null, kind = OrderKind.QUICK_TOTAL,
+            status = OrderStatus.PAID, totalSen = 1700, channel = OrderChannel.DELIVERY,
+            deliveryPartner = DeliveryPartner.GRABFOOD)
+        val payment = PaymentEntity(orderId = order.id, amountSen = 1700, method = "CASH", paidAtMillis = time(today))
+        val expenses = listOf(
+            ExpenseEntity(category = ExpenseCategory.STOCK, amountSen = 500, date = today.toString()),
+            ExpenseEntity(category = ExpenseCategory.RENT, amountSen = 100, date = today.toString(), voided = true),
+            ExpenseEntity(category = ExpenseCategory.WAGES, amountSen = 200, date = today.minusDays(1).toString())
+        )
+        val result = reportBreakdown(listOf(TransactionRecord(order, emptyList(), emptyList(), payment)),
+            expenses, reportRange(ReportPeriod.DAY, today))
+        assertEquals(1700L, result.channels.single().amountSen)
+        assertTrue(result.channels.single().label.contains("GrabFood"))
+        assertEquals("Cash", result.paymentMethods.single().label)
+        assertEquals(500L, result.expenseTotalSen)
+        assertEquals(1700L, result.graph.sumOf { it.amountSen })
+    }
+
+    @Test
     fun countsPaymentsAndRefundsOnTheirOwnDates() {
         val order = OrderEntity(id = "o", tableId = null, kind = OrderKind.ITEMISED,
             status = OrderStatus.REFUNDED, totalSen = 1300, statusChangedAtMillis = time(today))

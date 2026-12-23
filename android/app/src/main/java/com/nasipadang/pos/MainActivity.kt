@@ -8,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +26,10 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -49,6 +54,7 @@ import com.nasipadang.pos.data.PosDatabase
 import com.nasipadang.pos.data.OrderChannel
 import com.nasipadang.pos.ui.assistant.AssistantScreen
 import com.nasipadang.pos.ui.exchange.DataExchangeScreen
+import com.nasipadang.pos.ui.expenses.MoneyOutScreen
 import com.nasipadang.pos.ui.history.HistoryScreen
 import com.nasipadang.pos.ui.reports.ReportsScreen
 import com.nasipadang.pos.ui.menu.MenuScreen
@@ -58,9 +64,10 @@ import com.nasipadang.pos.ui.tables.TablesScreen
 import com.nasipadang.pos.ui.theme.NasiPadangPOSTheme
 
 private enum class Screen(val label: String, val icon: ImageVector) {
-    FLOOR("Tables", Icons.Default.Place), BOARD("Order slips", Icons.Default.Home), MENU("Food menu", Icons.Default.List),
+    BOARD("Order slips", Icons.Default.Home), FLOOR("Sales", Icons.Default.Place), MENU("Food menu", Icons.Default.List),
     HISTORY("Sales history", Icons.Default.DateRange),
-    REPORTS("Sales reports", Icons.Default.Info), ASSISTANT("Sales help", Icons.Default.Search)
+    REPORTS("Sales reports", Icons.Default.Info), MONEY_OUT("Money out", Icons.Default.ShoppingCart),
+    ASSISTANT("Sales help", Icons.Default.Search)
 }
 
 class MainActivity : ComponentActivity() {
@@ -90,11 +97,12 @@ private fun BrandHeader(showLogo: Boolean) {
 
 @Composable
 private fun PosHome(database: PosDatabase) {
-    var screen by rememberSaveable { mutableStateOf(Screen.FLOOR) }
+    var screen by rememberSaveable { mutableStateOf(Screen.BOARD) }
     var creatingOrder by rememberSaveable { mutableStateOf(false) }
     var orderTableId by rememberSaveable { mutableStateOf<String?>(null) }
     var orderChannel by rememberSaveable { mutableStateOf(OrderChannel.TAKEAWAY) }
     var exchanging by rememberSaveable { mutableStateOf(false) }
+    var more by rememberSaveable { mutableStateOf(false) }
     val dao = database.posDao()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 840.dp
@@ -115,11 +123,23 @@ private fun PosHome(database: PosDatabase) {
             Scaffold(modifier = Modifier.weight(1f), bottomBar = {
                 if (!useRail && showNavigation) {
                     NavigationBar {
-                        Screen.entries.forEach { destination ->
+                        Screen.entries.filter { it in listOf(Screen.BOARD, Screen.FLOOR, Screen.MENU, Screen.MONEY_OUT) }.forEach { destination ->
                             NavigationBarItem(selected = screen == destination, onClick = { screen = destination },
                                 icon = { Icon(destination.icon, contentDescription = null) },
                                 label = { Text(destination.label) })
                         }
+                        NavigationBarItem(selected = screen in listOf(Screen.HISTORY, Screen.REPORTS, Screen.ASSISTANT),
+                            onClick = { more = true }, icon = {
+                                Box {
+                                    Icon(Icons.Default.MoreVert, contentDescription = null)
+                                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                                        listOf(Screen.HISTORY, Screen.REPORTS, Screen.ASSISTANT).forEach { destination ->
+                                            DropdownMenuItem(text = { Text(destination.label) }, leadingIcon = { Icon(destination.icon, null) },
+                                                onClick = { screen = destination; more = false })
+                                        }
+                                    }
+                                }
+                            }, label = { Text("More") })
                     }
                 }
             }) { padding ->
@@ -143,6 +163,7 @@ private fun PosHome(database: PosDatabase) {
                         }, modifier = Modifier.weight(1f))
                         Screen.MENU -> MenuScreen(dao, Modifier.weight(1f))
                         Screen.HISTORY -> HistoryScreen(dao, Modifier.weight(1f))
+                        Screen.MONEY_OUT -> MoneyOutScreen(dao, Modifier.weight(1f))
                         Screen.REPORTS -> if (exchanging) {
                             DataExchangeScreen(dao, onClose = { exchanging = false }, modifier = Modifier.weight(1f))
                         } else {

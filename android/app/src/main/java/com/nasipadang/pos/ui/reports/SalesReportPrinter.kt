@@ -16,24 +16,54 @@ import android.text.TextPaint
 import android.text.TextUtils
 import com.nasipadang.pos.data.DateRange
 import com.nasipadang.pos.data.SalesSummary
+import com.nasipadang.pos.data.ReportBreakdown
 import com.nasipadang.pos.data.formatRinggit
 
-fun printSalesReport(context: Context, range: DateRange, summary: SalesSummary) {
+fun printSalesReport(context: Context, range: DateRange, summary: SalesSummary, breakdown: ReportBreakdown,
+    includeExpenses: Boolean, showGraph: Boolean) {
     val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
-    manager.print("J-POS sales ${range.start}", SalesReportPrinter(context, range, summary), null)
+    manager.print("J-POS sales ${range.start}",
+        SalesReportPrinter(context, range, summary, breakdown, includeExpenses, showGraph), null)
 }
 
 private class SalesReportPrinter(
     private val context: Context,
     private val range: DateRange,
-    private val summary: SalesSummary
+    private val summary: SalesSummary,
+    private val breakdown: ReportBreakdown,
+    private val includeExpenses: Boolean,
+    private val showGraph: Boolean
 ) : PrintDocumentAdapter() {
+    private val graphBars = mutableMapOf<Int, Float>()
     private val rows = buildList {
         add("Gross sales" to formatRinggit(summary.grossSen))
         add("Refunds" to formatRinggit(summary.refundSen))
         add("Net sales" to signedRinggit(summary.netSen))
         add("Payments" to summary.transactionCount.toString())
         add("Average payment" to formatRinggit(summary.averageSen))
+        add("Net sales = gross sales less refunds" to "")
+        add("" to "")
+        add("Sales by order type (gross)" to "")
+        breakdown.channels.forEach { add(it.label to formatRinggit(it.amountSen)) }
+        add("" to "")
+        add("Sales by payment method (gross)" to "")
+        breakdown.paymentMethods.forEach { add(it.label to formatRinggit(it.amountSen)) }
+        if (includeExpenses) {
+            add("" to "")
+            add("Money out" to formatRinggit(breakdown.expenseTotalSen))
+            breakdown.expenses.forEach { add(it.label to formatRinggit(it.amountSen)) }
+            add("Net sales less recorded expenses" to signedRinggit(summary.netSen - breakdown.expenseTotalSen))
+        }
+        if (showGraph) {
+            add("" to "")
+            add((if (range.endExclusive == range.start.plusDays(1)) "Gross sales by hour" else "Gross sales by day") to "")
+            val max = breakdown.graph.maxOfOrNull { it.amountSen } ?: 0L
+            if (max == 0L) add("No payments in this period" to "")
+            else breakdown.graph.filter { it.amountSen > 0 }.forEach {
+                graphBars[size] = it.amountSen.toFloat() / max
+                add(it.label to formatRinggit(it.amountSen))
+            }
+        }
         add("" to "")
         add("Itemised sales before refunds" to "")
         summary.items.sortedByDescending { it.revenueSen }.forEach {
@@ -100,6 +130,11 @@ private class SalesReportPrinter(
                     val shortLabel = TextUtils.ellipsize(label, paint, available, TextUtils.TruncateAt.END).toString()
                     canvas.drawText(shortLabel, left, y, paint)
                     canvas.drawText(value, left + width - valueWidth, y, paint)
+                    graphBars[index * rowsPerPage + row]?.let { fraction ->
+                        paint.color = Color.rgb(23, 106, 112)
+                        canvas.drawRect(left, y + 3, left + width * fraction, y + 6, paint)
+                        paint.color = Color.rgb(23, 42, 58)
+                    }
                 }
                 paint.textSize = 9f
                 canvas.drawText("Page ${index + 1} of $pages", left, rect.bottom - 4f, paint)

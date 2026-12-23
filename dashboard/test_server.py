@@ -77,6 +77,29 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.client.get("/api/workspace").json()["data"]["orders"][0]["status"], "REFUNDED")
 
+    def test_expenses_merge_and_voids_reach_tablets(self):
+        expense = {"id": "expense-1", "category": "STOCK", "amountSen": 2500,
+                   "date": "2026-12-23", "note": "Chicken", "voided": False, "updatedAtMillis": 1}
+        initial = snapshot()
+        initial["expenses"] = [expense]
+        body = {"eventId": "event-1", "deviceId": "tablet-1", "baseCatalogRevision": None,
+                "catalogChanged": True, "snapshot": initial}
+        self.assertEqual(self.client.post("/api/tablet-sync", json=body).status_code, 200)
+        newer = snapshot()
+        newer["expenses"] = [{**expense, "voided": True, "updatedAtMillis": 2}]
+        response = self.client.post("/api/tablet-sync", json={**body, "eventId": "event-2",
+            "deviceId": "tablet-2", "catalogChanged": False, "snapshot": newer})
+        self.assertTrue(response.json()["expenses"][0]["voided"])
+        stale = self.client.post("/api/tablet-sync", json={**body, "eventId": "event-3", "catalogChanged": False})
+        self.assertTrue(stale.json()["expenses"][0]["voided"])
+        self.assertTrue(self.client.get("/api/workspace").json()["data"]["expenses"][0]["voided"])
+
+    def test_invalid_expense_is_rejected(self):
+        data = snapshot()
+        data["expenses"] = [{"id": "e", "category": "STOCK", "amountSen": -1,
+                             "date": "2026-12-23", "updatedAtMillis": 1}]
+        self.assertEqual(self.client.put("/api/workspace", json={"revision": 0, "data": data}).status_code, 422)
+
 
 if __name__ == "__main__":
     unittest.main()

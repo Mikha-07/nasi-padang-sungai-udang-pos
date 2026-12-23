@@ -14,6 +14,12 @@ enum class OrderStatus { UNPAID, PAID, CANCELLED, REFUNDED }
 enum class OrderChannel(val label: String) {
     DINE_IN("Dine-in"), TAKEAWAY("Takeaway"), DELIVERY("Delivery")
 }
+enum class DeliveryPartner(val label: String) {
+    GRABFOOD("GrabFood"), SHOPEEFOOD("ShopeeFood"), OTHER("Other")
+}
+enum class ExpenseCategory(val label: String) {
+    STOCK("Stock / ingredients"), RENT("Rent"), WAGES("Staff wages"), UTILITIES("Utilities"), OTHER("Other")
+}
 
 @Entity(tableName = "categories")
 data class CategoryEntity(
@@ -63,7 +69,25 @@ data class OrderEntity(
     val paperY: Float = 0f,
     val statusReason: String? = null,
     val statusChangedAtMillis: Long? = null,
-    @ColumnInfo(defaultValue = "'TAKEAWAY'") val channel: OrderChannel = OrderChannel.TAKEAWAY
+    @ColumnInfo(defaultValue = "'TAKEAWAY'") val channel: OrderChannel = OrderChannel.TAKEAWAY,
+    val deliveryPartner: DeliveryPartner? = null,
+    val deliveryOtherName: String? = null
+)
+
+fun OrderEntity.saleLabel(): String = if (channel != OrderChannel.DELIVERY) channel.label else {
+    val platform = if (deliveryPartner == DeliveryPartner.OTHER) deliveryOtherName else deliveryPartner?.label
+    if (platform.isNullOrBlank()) "Delivery" else "Delivery · $platform"
+}
+
+@Entity(tableName = "expenses", indices = [Index("date")])
+data class ExpenseEntity(
+    @PrimaryKey val id: String = newId(),
+    val category: ExpenseCategory,
+    val amountSen: Long,
+    val date: String,
+    val note: String = "",
+    val voided: Boolean = false,
+    val updatedAtMillis: Long = System.currentTimeMillis()
 )
 
 // Keep the name and price as sold so later menu edits do not change history.

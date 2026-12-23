@@ -19,6 +19,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.Icon
 import androidx.compose.ui.Alignment
@@ -37,6 +40,8 @@ import androidx.compose.ui.unit.dp
 import com.nasipadang.pos.data.OrderEntity
 import com.nasipadang.pos.data.OrderKind
 import com.nasipadang.pos.data.OrderChannel
+import com.nasipadang.pos.data.DeliveryPartner
+import com.nasipadang.pos.data.saleLabel
 import com.nasipadang.pos.data.PaymentMethod
 import com.nasipadang.pos.data.PosDao
 import com.nasipadang.pos.data.PosTableEntity
@@ -111,7 +116,7 @@ internal fun OrderDetails(dao: PosDao, order: OrderEntity, onDismiss: () -> Unit
             Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(order.createdAtMillis)))
-                Text(order.channel.label, style = MaterialTheme.typography.labelLarge)
+                Text(order.saleLabel(), style = MaterialTheme.typography.labelLarge)
                 if (order.kind == OrderKind.ITEMISED) {
                     lines.forEach { line ->
                         Text("${line.itemName} × ${line.quantity} · ${formatRinggit(line.unitPriceSen * line.quantity)}")
@@ -122,8 +127,13 @@ internal fun OrderDetails(dao: PosDao, order: OrderEntity, onDismiss: () -> Unit
                     order.description?.let { Text(it) }
                 }
                 Text("Total  ${formatRinggit(order.totalSen)}", style = MaterialTheme.typography.titleLarge)
-                OutlinedButton(enabled = !saving, onClick = onMove) { Text("Change table or order type") }
-                TextButton(enabled = !saving, onClick = { cancelling = true }) { Text("Cancel order") }
+                OutlinedButton(enabled = !saving, onClick = onMove) {
+                    Icon(Icons.Default.Edit, contentDescription = null); Text(" Change table or order type")
+                }
+                TextButton(enabled = !saving, onClick = { cancelling = true }) {
+                    Icon(Icons.Default.Close, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                    Text(" Cancel order", color = MaterialTheme.colorScheme.error)
+                }
                 ChoiceField("Payment method", PaymentMethod.entries.map { it.name to it.label }, method.name) {
                     method = PaymentMethod.valueOf(it)
                 }
@@ -147,7 +157,10 @@ internal fun OrderDetails(dao: PosDao, order: OrderEntity, onDismiss: () -> Unit
                         saving = false
                     }
                 }
-            }) { Text(if (saving) "Recording…" else "Record payment") }
+            }) {
+                Icon(Icons.Default.Check, contentDescription = null)
+                Text(if (saving) " Recording…" else " Record payment")
+            }
         },
         dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Close") } }
     )
@@ -165,6 +178,8 @@ internal fun MoveTableDialog(dao: PosDao, order: OrderEntity, tables: List<PosTa
     var adding by rememberSaveable { mutableStateOf(false) }
     var number by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
+    var partner by rememberSaveable(order.id) { mutableStateOf(order.deliveryPartner) }
+    var other by rememberSaveable(order.id) { mutableStateOf(order.deliveryOtherName.orEmpty()) }
     var saving by remember { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -182,6 +197,13 @@ internal fun MoveTableDialog(dao: PosDao, order: OrderEntity, tables: List<PosTa
                     ChoiceField("Destination", listOf("" to "Takeaway", "__delivery__" to "Delivery") + tables.map {
                         it.id to "${it.number} · ${it.name}"
                     }, selected) { selected = it; error = null }
+                    if (selected == "__delivery__") {
+                        ChoiceField("Delivery platform", DeliveryPartner.entries.map { it.name to it.label }, partner?.name) {
+                            partner = DeliveryPartner.valueOf(it); error = null
+                        }
+                        if (partner == DeliveryPartner.OTHER) OutlinedTextField(value = other, onValueChange = { other = it },
+                            label = { Text("Platform name") }, singleLine = true)
+                    }
                     TextButton(onClick = { adding = true; error = null }) { Text("Add table") }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -204,7 +226,7 @@ internal fun MoveTableDialog(dao: PosDao, order: OrderEntity, tables: List<PosTa
                                 selected == "__delivery__" -> OrderChannel.DELIVERY
                                 else -> OrderChannel.TAKEAWAY
                             }
-                            dao.moveOrderToTable(order.id, tableId, channel)
+                            dao.moveOrderToTable(order.id, tableId, channel, partner, other)
                             onDismiss()
                         }
                     } catch (e: CancellationException) {

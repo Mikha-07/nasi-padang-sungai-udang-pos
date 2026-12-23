@@ -34,6 +34,7 @@ import com.nasipadang.pos.data.OrderStatus
 import com.nasipadang.pos.data.PosDao
 import com.nasipadang.pos.data.TransactionRecord
 import com.nasipadang.pos.data.formatRinggit
+import com.nasipadang.pos.data.saleLabel
 import com.nasipadang.pos.ui.orders.orderReference
 import java.time.Instant
 import java.time.LocalDate
@@ -103,7 +104,7 @@ fun HistoryScreen(dao: PosDao, modifier: Modifier = Modifier) {
                     Column(Modifier.padding(12.dp)) {
                         Text("Order ${orderReference(record.order.id)} · ${statusLabel(record.order.status)}",
                             style = MaterialTheme.typography.titleMedium)
-                        Text(record.order.channel.label, style = MaterialTheme.typography.labelLarge)
+                        Text(record.order.saleLabel(), style = MaterialTheme.typography.labelLarge)
                         Text(formatEventTime(record.eventTime()))
                         Text(formatRinggit(record.order.totalSen))
                         TextButton(onClick = { selected = record.order.id }) { Text("View details") }
@@ -118,7 +119,7 @@ fun HistoryScreen(dao: PosDao, modifier: Modifier = Modifier) {
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("${statusLabel(record.order.status)} · ${record.order.channel.label} · ${formatEventTime(record.eventTime())}")
+                    Text("${statusLabel(record.order.status)} · ${record.order.saleLabel()} · ${formatEventTime(record.eventTime())}")
                     record.lines.forEach { Text("${it.quantity} × ${it.itemName} · ${formatRinggit(it.unitPriceSen * it.quantity)}") }
                     record.charges.forEach { Text("${it.description} · ${formatRinggit(it.amountSen)}") }
                     record.order.description?.let { Text(it) }

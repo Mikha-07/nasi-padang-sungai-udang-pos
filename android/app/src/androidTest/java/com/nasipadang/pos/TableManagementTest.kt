@@ -4,6 +4,7 @@ import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nasipadang.pos.data.BoardPosition
 import com.nasipadang.pos.data.OrderChannel
+import com.nasipadang.pos.data.DeliveryPartner
 import com.nasipadang.pos.data.PaymentMethod
 import com.nasipadang.pos.data.PosDatabase
 import kotlinx.coroutines.flow.first
@@ -38,7 +39,7 @@ class TableManagementTest {
             dao.recordPayment(second, PaymentMethod.CARD)
             assertFalse(dao.readSnapshot().tables.single().occupied)
             assertEquals(OrderChannel.DINE_IN, dao.observeOrder(first).first()!!.channel)
-            val delivery = dao.createQuickOrder(900, null, channel = OrderChannel.DELIVERY)
+            val delivery = dao.createQuickOrder(900, null, channel = OrderChannel.DELIVERY, partner = DeliveryPartner.GRABFOOD)
             assertEquals(OrderChannel.DELIVERY, dao.observeOrder(delivery).first()!!.channel)
             dao.moveOrderToTable(delivery, table)
             assertTrue(dao.readSnapshot().tables.single().occupied)

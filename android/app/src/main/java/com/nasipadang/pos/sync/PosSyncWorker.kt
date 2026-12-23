@@ -14,6 +14,7 @@ import androidx.work.WorkerParameters
 import com.nasipadang.pos.data.PosDatabase
 import com.nasipadang.pos.data.catalog
 import com.nasipadang.pos.data.decodeCatalog
+import com.nasipadang.pos.data.decodeExpenses
 import com.nasipadang.pos.data.encodeCatalog
 import com.nasipadang.pos.data.encodeSnapshot
 import kotlinx.coroutines.CancellationException
@@ -116,6 +117,7 @@ class PosSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 connection.disconnect()
             }
             if (prefs.getString("endpoint", null) != endpoint) return Result.success()
+            response.optJSONArray("expenses")?.let { dao.mergeExpenses(decodeExpenses(it)) }
             val remote = encodeCatalog(decodeCatalog(response.getJSONObject("catalog").toString()))
             val revision = response.getInt("catalogRevision")
             val queued = request.getJSONObject("snapshot")

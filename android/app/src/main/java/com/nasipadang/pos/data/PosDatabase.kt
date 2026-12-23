@@ -4,12 +4,14 @@ import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
+import java.time.LocalDate
 
 @Dao
 abstract class PosDao {
@@ -28,6 +30,36 @@ abstract class PosDao {
     @Transaction
     @Query("SELECT * FROM orders WHERE status != 'UNPAID' ORDER BY createdAtMillis DESC")
     abstract fun observeHistory(): Flow<List<TransactionRecord>>
+
+    @Query("SELECT * FROM expenses ORDER BY date DESC, updatedAtMillis DESC")
+    abstract fun observeExpenses(): Flow<List<ExpenseEntity>>
+
+    @Query("SELECT * FROM expenses")
+    protected abstract suspend fun allExpenses(): List<ExpenseEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    protected abstract suspend fun putExpense(expense: ExpenseEntity)
+
+    @Transaction
+    open suspend fun saveExpense(category: ExpenseCategory, amountSen: Long, date: String, note: String) {
+        require(amountSen in 1..MAX_ORDER_SEN) { "Enter a valid amount." }
+        require(runCatching { LocalDate.parse(date) }.isSuccess) { "Use a valid date (YYYY-MM-DD)." }
+        require(note.trim().length <= 200) { "Keep the note under 201 characters." }
+        putExpense(ExpenseEntity(category = category, amountSen = amountSen, date = date, note = note.trim()))
+    }
+
+    @Query("UPDATE expenses SET voided = 1, updatedAtMillis = :time WHERE id = :id AND voided = 0")
+    protected abstract suspend fun markExpenseVoided(id: String, time: Long): Int
+
+    open suspend fun voidExpense(id: String) {
+        check(markExpenseVoided(id, System.currentTimeMillis()) == 1) { "Expense is no longer active." }
+    }
+
+    @Transaction
+    open suspend fun mergeExpenses(incoming: List<ExpenseEntity>) {
+        val existing = allExpenses().associateBy { it.id }
+        incoming.filter { it.updatedAtMillis > (existing[it.id]?.updatedAtMillis ?: Long.MIN_VALUE) }.forEach { putExpense(it) }
+    }
 
     @Query("UPDATE orders SET status = :status, statusReason = :reason, statusChangedAtMillis = :time WHERE id = :id AND status = :previous")
     protected abstract suspend fun changeOrderStatus(id: String, previous: OrderStatus, status: OrderStatus, reason: String, time: Long): Int
@@ -65,7 +97,7 @@ abstract class PosDao {
     open suspend fun readSnapshot(): PosSnapshot {
         val orders = allOrderRecords()
         val occupied = orders.filter { it.order.status == OrderStatus.UNPAID }.mapNotNull { it.order.tableId }.toSet()
-        return PosSnapshot(allCategories(), allFoods(), activeTables().map { it.copy(occupied = it.id in occupied) }, orders)
+        return PosSnapshot(allCategories(), allFoods(), activeTables().map { it.copy(occupied = it.id in occupied) }, orders, allExpenses())
     }
 
     @Query("DELETE FROM food_items")
@@ -105,8 +137,8 @@ abstract class PosDao {
     @Query("UPDATE orders SET paperX = :x, paperY = :y WHERE id = :id AND status = 'UNPAID'")
     protected abstract suspend fun updatePosition(id: String, x: Float, y: Float): Int
 
-    @Query("UPDATE orders SET tableId = :tableId, channel = :channel WHERE id = :id AND status = 'UNPAID'")
-    protected abstract suspend fun updateOrderTable(id: String, tableId: String?, channel: OrderChannel): Int
+    @Query("UPDATE orders SET tableId = :tableId, channel = :channel, deliveryPartner = :partner, deliveryOtherName = :other WHERE id = :id AND status = 'UNPAID'")
+    protected abstract suspend fun updateOrderTable(id: String, tableId: String?, channel: OrderChannel, partner: DeliveryPartner?, other: String?): Int
 
     @Query("SELECT COUNT(*) FROM pos_tables WHERE number = :number COLLATE NOCASE AND archived = 0 AND id != :excludedId")
     protected abstract suspend fun tableNumberCount(number: String, excludedId: String): Int
@@ -135,10 +167,12 @@ abstract class PosDao {
 
     @Transaction
     open suspend fun moveOrderToTable(id: String, tableId: String?,
-        channel: OrderChannel = if (tableId == null) OrderChannel.TAKEAWAY else OrderChannel.DINE_IN) {
+        channel: OrderChannel = if (tableId == null) OrderChannel.TAKEAWAY else OrderChannel.DINE_IN,
+        partner: DeliveryPartner? = null, other: String? = null) {
         checkTable(tableId)
         checkChannel(tableId, channel)
-        check(updateOrderTable(id, tableId, channel) == 1) { "This order is no longer open." }
+        val name = checkPartner(channel, partner, other)
+        check(updateOrderTable(id, tableId, channel, if (channel == OrderChannel.DELIVERY) partner else null, name) == 1) { "This order is no longer open." }
     }
 
     @Transaction
@@ -251,11 +285,21 @@ abstract class PosDao {
         require((channel == OrderChannel.DINE_IN) == (tableId != null)) { "Select a table for dine-in orders." }
     }
 
+    private fun checkPartner(channel: OrderChannel, partner: DeliveryPartner?, other: String?): String? {
+        if (channel != OrderChannel.DELIVERY) return null
+        require(partner != null) { "Choose a delivery platform." }
+        val name = other?.trim()?.takeIf { it.isNotEmpty() }
+        require(partner != DeliveryPartner.OTHER || name != null && name.length <= 80) { "Enter the delivery platform name." }
+        return if (partner == DeliveryPartner.OTHER) name else null
+    }
+
     @Transaction
     open suspend fun createItemisedOrder(lines: List<DraftLine>, charges: List<DraftCharge>, tableId: String? = null,
-        channel: OrderChannel = if (tableId == null) OrderChannel.TAKEAWAY else OrderChannel.DINE_IN): String {
+        channel: OrderChannel = if (tableId == null) OrderChannel.TAKEAWAY else OrderChannel.DINE_IN,
+        partner: DeliveryPartner? = null, other: String? = null): String {
         checkTable(tableId)
         checkChannel(tableId, channel)
+        val partnerName = checkPartner(channel, partner, other)
         require(lines.isNotEmpty() && lines.map { it.foodItemId }.distinct().size == lines.size) {
             "Select at least one food item."
         }
@@ -271,7 +315,8 @@ abstract class PosDao {
         }
         val total = calculateTotal(foods.map { PricedQuantity(it.first.priceSen, it.second) }, cleanedCharges.map { it.amountSen })
             ?: throw IllegalArgumentException("Check quantities, charges and the order total.")
-        val order = OrderEntity(tableId = tableId, kind = OrderKind.ITEMISED, totalSen = total, channel = channel)
+        val order = OrderEntity(tableId = tableId, kind = OrderKind.ITEMISED, totalSen = total, channel = channel,
+            deliveryPartner = partner.takeIf { channel == OrderChannel.DELIVERY }, deliveryOtherName = partnerName)
         insertOrder(order)
         insertLines(foods.map { (food, quantity) ->
             OrderLineEntity(orderId = order.id, foodItemId = food.id, itemName = food.name,
@@ -285,13 +330,16 @@ abstract class PosDao {
 
     @Transaction
     open suspend fun createQuickOrder(totalSen: Long, description: String?, tableId: String? = null,
-        channel: OrderChannel = if (tableId == null) OrderChannel.TAKEAWAY else OrderChannel.DINE_IN): String {
+        channel: OrderChannel = if (tableId == null) OrderChannel.TAKEAWAY else OrderChannel.DINE_IN,
+        partner: DeliveryPartner? = null, other: String? = null): String {
         checkTable(tableId)
         checkChannel(tableId, channel)
+        val partnerName = checkPartner(channel, partner, other)
         require(totalSen in 1..MAX_ORDER_SEN) { "Enter a valid total." }
         val cleaned = description?.trim()?.takeIf { it.isNotEmpty() }
         require(cleaned == null || cleaned.length <= 200) { "Keep the description under 201 characters." }
-        val order = OrderEntity(tableId = tableId, kind = OrderKind.QUICK_TOTAL, description = cleaned, totalSen = totalSen, channel = channel)
+        val order = OrderEntity(tableId = tableId, kind = OrderKind.QUICK_TOTAL, description = cleaned, totalSen = totalSen, channel = channel,
+            deliveryPartner = partner.takeIf { channel == OrderChannel.DELIVERY }, deliveryOtherName = partnerName)
         insertOrder(order)
         return order.id
     }
@@ -349,8 +397,8 @@ abstract class PosDao {
 
 @Database(
     entities = [CategoryEntity::class, FoodItemEntity::class, PosTableEntity::class,
-        OrderEntity::class, OrderLineEntity::class, OrderChargeEntity::class, PaymentEntity::class],
-    version = 5,
+        OrderEntity::class, OrderLineEntity::class, OrderChargeEntity::class, PaymentEntity::class, ExpenseEntity::class],
+    version = 6,
     exportSchema = true
 )
 abstract class PosDatabase : RoomDatabase() {
@@ -361,7 +409,7 @@ abstract class PosDatabase : RoomDatabase() {
 
         fun get(context: Context): PosDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, PosDatabase::class.java, "nasipadang.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { instance = it }
         }
     }
 }

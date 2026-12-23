@@ -43,6 +43,17 @@ async function main() {
         foods: [{ id: "f", categoryId: "c", name: "Ayam", priceSen: 600, enabled: true }],
         tables: [], orders: [] }))
     });
+    await page.getByRole("button", { name: "Money out", exact: true }).click();
+    await page.getByRole("button", { name: "Add expense" }).click();
+    await page.getByLabel("Amount (RM)").fill("12.50");
+    await page.getByLabel("Note (optional)").fill("Chicken");
+    await page.getByRole("button", { name: "Save expense" }).click();
+    await page.getByText("Chicken", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Overview", exact: true }).click();
+    await page.getByLabel("Include Money out").check();
+    await page.getByText("Net sales less recorded expenses", { exact: false }).waitFor();
+    await page.getByLabel("Show sales graph").check();
+    await page.getByText("Gross sales by hour", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Menu", exact: true }).click();
     await page.getByRole("button", { name: "Edit", exact: true }).click();
     await page.getByLabel("Price (RM)").fill("7.00");
@@ -61,6 +72,7 @@ async function main() {
     const data = await (await fetch(url + "/api/workspace")).json();
     assert.equal(data.data.foods[0].priceSen, 700);
     assert.ok(data.data.foods[0].photoBase64);
+    assert.equal(data.data.expenses[0].amountSen, 1250);
     await page.evaluate(() => navigator.serviceWorker.ready);
     await context.setOffline(true);
     await page.reload();

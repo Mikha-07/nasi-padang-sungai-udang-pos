@@ -3,12 +3,12 @@
 ## Completed
 
 - Android debug APK, unit tests and instrumentation APK built successfully.
-- Dashboard data tests passed, including retry handling, conflicting menus and preserving completed transactions.
-- Browser smoke test passed for importing a snapshot, editing a price, saving it and reopening the dashboard offline.
+- Dashboard data tests passed, including retry handling, conflicting menus, preserving completed transactions and merging voided expenses.
+- Browser smoke test passed for importing a snapshot, editing a price, recording an expense, opening report options, saving and reopening the dashboard offline.
 
 ## Device verification
 
-The Pixel Tablet emulator booted and installed both APKs. Two instrumentation attempts failed during process startup while Android reported widespread startup delays. The new device tests therefore remain unverified.
+An earlier Pixel Tablet run booted and installed both APKs, but instrumentation attempts failed during process startup while Android reported widespread startup delays. The current build's device tests remain unverified.
 
 On a working tablet or emulator, check the following with a test database.
 
@@ -18,6 +18,9 @@ On a working tablet or emulator, check the following with a test database.
 4. Restart the app without connectivity and confirm that the data remains available.
 5. Export a snapshot, import it into the dashboard and verify the menu and totals. Export a changed menu and import it on the tablet.
 6. With a configured service, check a sync, a retry after disconnection and a simultaneous menu edit. Confirm the conflict choice and resulting menu on both sides.
+7. Check that Order slips opens first, Sales places Counter on the right on a wide screen, and the table zoom controls work.
+8. Create GrabFood, ShopeeFood and Other delivery orders. Cancel an unpaid order and check its history colour.
+9. Record and void a Money out entry. Check the report with expenses and the graph both enabled and disabled, including the print preview.
 
 ## Automated checks
 

@@ -54,6 +54,7 @@ import com.nasipadang.pos.data.DraftCharge
 import com.nasipadang.pos.data.DraftLine
 import com.nasipadang.pos.data.MAX_LINE_QUANTITY
 import com.nasipadang.pos.data.OrderKind
+import com.nasipadang.pos.data.OrderChannel
 import com.nasipadang.pos.data.PosDao
 import com.nasipadang.pos.data.PricedQuantity
 import com.nasipadang.pos.data.calculateTotal
@@ -95,7 +96,8 @@ internal fun ChoiceField(label: String, options: List<Pair<String, String>>, sel
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifier, initialTableId: String? = null) {
+fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifier, initialTableId: String? = null,
+    initialChannel: OrderChannel = if (initialTableId == null) OrderChannel.TAKEAWAY else OrderChannel.DINE_IN) {
     val foods by remember(dao) { dao.observeFoodItems() }.collectAsState(initial = emptyList())
     val categories by remember(dao) { dao.observeCategories() }.collectAsState(initial = emptyList())
     val tables by remember(dao) { dao.observeTables() }.collectAsState(initial = emptyList())
@@ -109,6 +111,7 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
     var categoryFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var popularOnly by rememberSaveable { mutableStateOf(false) }
     var tableId by rememberSaveable(initialTableId) { mutableStateOf(initialTableId.orEmpty()) }
+    var channel by rememberSaveable(initialChannel) { mutableStateOf(initialChannel) }
     var showCharge by remember { mutableStateOf(false) }
     var showReview by rememberSaveable { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
@@ -122,7 +125,7 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
     val itemTotal = if (priced.size == quantities.size) calculateTotal(priced, charges.map { it.amountSen }) else null
     val total = if (kind == OrderKind.ITEMISED) itemTotal else parseRinggit(quickPrice)
     val hasDraft = quantities.isNotEmpty() || charges.isNotEmpty() || quickPrice.isNotBlank() ||
-        description.isNotBlank() || tableId != initialTableId.orEmpty()
+        description.isNotBlank() || tableId != initialTableId.orEmpty() || channel != initialChannel
     val goBack = { if (!saving) { if (hasDraft) confirmDiscard = true else onClose() } }
     BackHandler(onBack = goBack)
 
@@ -139,10 +142,20 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
                     }, label = { Text("Quick total") })
                 }
             }
-            if (tables.isNotEmpty()) {
-                item {
-                    ChoiceField("Table", listOf("" to "No table") + tables.map { it.id to it.number + " · " + it.name }, tableId) {
-                        tableId = it
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Order type", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OrderChannel.entries.forEach { option ->
+                            FilterChip(selected = channel == option, onClick = {
+                                channel = option; error = null
+                                if (option != OrderChannel.DINE_IN) tableId = ""
+                            }, label = { Text(option.label) })
+                        }
+                    }
+                    if (channel == OrderChannel.DINE_IN) {
+                        if (tables.isEmpty()) Text("Add a table in the floor plan first.")
+                        else ChoiceField("Table", tables.map { it.id to "${it.number} · ${it.name}" }, tableId) { tableId = it }
                     }
                 }
             }
@@ -258,16 +271,18 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Button(enabled = !saving, modifier = Modifier.fillMaxWidth(), onClick = {
-            if (total == null) {
+            if (channel == OrderChannel.DINE_IN && tableId.isEmpty()) {
+                error = "Select a table for this dine-in order."
+            } else if (total == null) {
                 error = if (kind == OrderKind.ITEMISED) "Select food and check the total." else "Enter a valid total, such as 17.00."
             } else {
                 saving = true
                 scope.launch {
                     try {
                         if (kind == OrderKind.ITEMISED) {
-                            dao.createItemisedOrder(quantities.map { DraftLine(it.key, it.value) }, charges, tableId.ifEmpty { null })
+                            dao.createItemisedOrder(quantities.map { DraftLine(it.key, it.value) }, charges, tableId.ifEmpty { null }, channel)
                         } else {
-                            dao.createQuickOrder(total, description, tableId.ifEmpty { null })
+                            dao.createQuickOrder(total, description, tableId.ifEmpty { null }, channel)
                         }
                         onClose()
                     } catch (e: CancellationException) {

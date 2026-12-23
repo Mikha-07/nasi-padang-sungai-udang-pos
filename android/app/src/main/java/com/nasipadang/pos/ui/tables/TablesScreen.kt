@@ -68,13 +68,14 @@ import kotlin.math.roundToInt
 @Composable
 fun TablesScreen(dao: PosDao, modifier: Modifier = Modifier) {
     val tables by remember(dao) { dao.observeTables() }.collectAsState(initial = emptyList())
+    val orders by remember(dao) { dao.observeBoardOrders() }.collectAsState(initial = emptyList())
     var adding by rememberSaveable { mutableStateOf(false) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     val messages = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     Box(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionHeading("Floor plan", "${tables.size} tables · ${tables.count { it.occupied }} occupied") {
+            SectionHeading("Edit floor plan", "${tables.size} tables") {
                 Button(onClick = { adding = true }) {
                     Icon(Icons.Default.Add, contentDescription = null)
                     Text("Add table")
@@ -94,7 +95,7 @@ fun TablesScreen(dao: PosDao, modifier: Modifier = Modifier) {
             } else {
                 TableFloorPlan(dao, tables, onOpen = { editingId = it }, onError = {
                     scope.launch { messages.showSnackbar(it) }
-                }, modifier = Modifier.weight(1f).fillMaxWidth())
+                }, modifier = Modifier.weight(1f).fillMaxWidth(), orders = orders)
             }
         }
         SnackbarHost(hostState = messages, modifier = Modifier.align(Alignment.BottomCenter))
@@ -186,7 +187,7 @@ private fun TableTile(
         Modifier.absoluteOffset { IntOffset((position.x * density).roundToInt(), (position.y * density).roundToInt()) }
             .size(TABLE_WIDTH_DP.dp, TABLE_HEIGHT_DP.dp)
             .zIndex(if (dragging) 3f else if (front) 2f else 1f)
-            .background(if (table.occupied || orders.isNotEmpty()) Color(0xFFF5C5BF) else Color(0xFFC6E5C7), RoundedCornerShape(12.dp))
+            .background(if (orders.isNotEmpty()) Color(0xFFF5C5BF) else Color(0xFFC6E5C7), RoundedCornerShape(12.dp))
             .clickable(enabled = !saving) { onFront(); onOpen() }
             .pointerInput(table.id, density, maxX, maxY, saving, editable) {
                 if (!saving && editable) detectDragGestures(
@@ -223,14 +224,13 @@ private fun TableTile(
             Text("Table ${table.number}", style = MaterialTheme.typography.titleMedium, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, color = Color(0xFF30251F))
             if (orders.isNotEmpty()) {
-                Text(if (orders.size == 1) "Order ${orderReference(orders.first().order.id)}" else "${orders.size} open orders",
+                Text(if (orders.size == 1) "Occupied · ${orderReference(orders.first().order.id)}" else "Occupied · ${orders.size} orders",
                     style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(formatRinggit(orders.sumOf { it.order.totalSen }), style = MaterialTheme.typography.titleSmall)
             } else {
                 Text(table.name, style = MaterialTheme.typography.bodySmall, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, color = Color(0xFF30251F))
-                Text(if (table.occupied) "Occupied" else "Vacant", style = MaterialTheme.typography.titleSmall,
-                    color = if (table.occupied) Color(0xFF8D211B) else Color(0xFF205C2B))
+                Text("Available", style = MaterialTheme.typography.titleSmall, color = Color(0xFF205C2B))
             }
             Text(if (editable) "Drag to arrange" else orders.firstOrNull()?.lines?.firstOrNull()?.itemName ?: "Tap to open",
                 style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color(0xFF493B32))
@@ -275,9 +275,7 @@ internal fun TableEditor(dao: PosDao, table: PosTableEntity?, onDismiss: () -> U
                 OutlinedTextField(value = name, onValueChange = { name = it },
                     label = { Text("Name (optional)") }, singleLine = true)
                 if (table != null) {
-                    OutlinedButton(enabled = !saving, onClick = {
-                        perform { dao.setTableOccupied(table.id, !table.occupied) }
-                    }) { Text(if (table.occupied) "Mark vacant" else "Mark occupied") }
+                    Text("A table is occupied while it has an unpaid order.", style = MaterialTheme.typography.bodySmall)
                     TextButton(enabled = !saving, onClick = { confirmRemove = true; error = null }) { Text("Remove table") }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -295,7 +293,7 @@ internal fun TableEditor(dao: PosDao, table: PosTableEntity?, onDismiss: () -> U
     )
     if (confirmRemove && table != null) {
         AlertDialog(onDismissRequest = { confirmRemove = false }, title = { Text("Remove table?") },
-            text = { Text("Past orders will be kept. The table must be vacant and have no unpaid orders.") },
+            text = { Text("Past orders will be kept. The table must have no unpaid orders.") },
             confirmButton = {
                 TextButton(enabled = !saving, onClick = {
                     confirmRemove = false

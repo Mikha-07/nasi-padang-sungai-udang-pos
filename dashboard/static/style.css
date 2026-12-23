@@ -33,6 +33,9 @@ button.primary{background:#b83c16;color:#fff;border-color:#b83c16}
 .food-row{padding:.65rem 0;border-top:1px solid #eadfd4;flex-wrap:nowrap}
 .food-row>span:not(.food-placeholder){flex:1;font-weight:600}
 [hidden]{display:none!important}
+.history-paid{background:#e0f1e3;border-left:5px solid #39834a}
+.history-refunded{background:#ffe1d8;border-left:5px solid #b83c16}
+.history-cancelled{background:#e6e8ec;border-left:5px solid #68727e}
 main>input[aria-label="Find food"]{width:min(100%,420px);margin-bottom:.5rem}
 @media print{
   body,:root{background:white;color:#172a3a}

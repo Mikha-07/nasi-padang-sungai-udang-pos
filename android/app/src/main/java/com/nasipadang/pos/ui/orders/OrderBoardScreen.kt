@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.nasipadang.pos.data.OrderEntity
 import com.nasipadang.pos.data.OrderKind
+import com.nasipadang.pos.data.OrderChannel
 import com.nasipadang.pos.data.PaymentMethod
 import com.nasipadang.pos.data.PosDao
 import com.nasipadang.pos.data.PosTableEntity
@@ -110,6 +111,7 @@ internal fun OrderDetails(dao: PosDao, order: OrderEntity, onDismiss: () -> Unit
             Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(order.createdAtMillis)))
+                Text(order.channel.label, style = MaterialTheme.typography.labelLarge)
                 if (order.kind == OrderKind.ITEMISED) {
                     lines.forEach { line ->
                         Text("${line.itemName} × ${line.quantity} · ${formatRinggit(line.unitPriceSen * line.quantity)}")
@@ -120,7 +122,7 @@ internal fun OrderDetails(dao: PosDao, order: OrderEntity, onDismiss: () -> Unit
                     order.description?.let { Text(it) }
                 }
                 Text("Total  ${formatRinggit(order.totalSen)}", style = MaterialTheme.typography.titleLarge)
-                OutlinedButton(enabled = !saving, onClick = onMove) { Text("Move to table") }
+                OutlinedButton(enabled = !saving, onClick = onMove) { Text("Change table or order type") }
                 TextButton(enabled = !saving, onClick = { cancelling = true }) { Text("Cancel order") }
                 ChoiceField("Payment method", PaymentMethod.entries.map { it.name to it.label }, method.name) {
                     method = PaymentMethod.valueOf(it)
@@ -157,7 +159,9 @@ internal fun OrderDetails(dao: PosDao, order: OrderEntity, onDismiss: () -> Unit
 
 @Composable
 internal fun MoveTableDialog(dao: PosDao, order: OrderEntity, tables: List<PosTableEntity>, onDismiss: () -> Unit) {
-    var selected by rememberSaveable(order.id) { mutableStateOf(order.tableId.orEmpty()) }
+    var selected by rememberSaveable(order.id) {
+        mutableStateOf(order.tableId ?: if (order.channel == OrderChannel.DELIVERY) "__delivery__" else "")
+    }
     var adding by rememberSaveable { mutableStateOf(false) }
     var number by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
@@ -166,7 +170,7 @@ internal fun MoveTableDialog(dao: PosDao, order: OrderEntity, tables: List<PosTa
     val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text(if (adding) "Add table" else "Move order to table") },
+        title = { Text(if (adding) "Add table" else "Change order destination") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (adding) {
@@ -175,7 +179,7 @@ internal fun MoveTableDialog(dao: PosDao, order: OrderEntity, tables: List<PosTa
                     OutlinedTextField(value = name, onValueChange = { name = it },
                         label = { Text("Name (optional)") }, singleLine = true)
                 } else {
-                    ChoiceField("Destination", listOf("" to "No table") + tables.map {
+                    ChoiceField("Destination", listOf("" to "Takeaway", "__delivery__" to "Delivery") + tables.map {
                         it.id to "${it.number} · ${it.name}"
                     }, selected) { selected = it; error = null }
                     TextButton(onClick = { adding = true; error = null }) { Text("Add table") }
@@ -194,7 +198,13 @@ internal fun MoveTableDialog(dao: PosDao, order: OrderEntity, tables: List<PosTa
                             name = ""
                             adding = false
                         } else {
-                            dao.moveOrderToTable(order.id, selected.ifEmpty { null })
+                            val tableId = selected.takeUnless { it.isEmpty() || it == "__delivery__" }
+                            val channel = when {
+                                tableId != null -> OrderChannel.DINE_IN
+                                selected == "__delivery__" -> OrderChannel.DELIVERY
+                                else -> OrderChannel.TAKEAWAY
+                            }
+                            dao.moveOrderToTable(order.id, tableId, channel)
                             onDismiss()
                         }
                     } catch (e: CancellationException) {

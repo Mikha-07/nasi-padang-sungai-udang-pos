@@ -6,12 +6,15 @@ An offline-first Android restaurant POS with a local management dashboard.
 
 Open `android` in Android Studio and run the app on a tablet. The debug APK is built at `android/app/build/outputs/apk/debug/app-debug.apk`.
 
-- **Floor plan** opens first. Tap a vacant table to start an order, or an occupied table to see its open orders and record payment. Use Arrange tables to edit the layout.
-- **Paper board** shows unpaid orders as movable slips. The floor plan also offers orders without a table.
-- **Menu** manages categories, foods, prices and availability. Add, change or remove a food photo when editing an item.
-- **History** shows completed, cancelled and refunded transactions.
-- **Reports** shows daily, weekly and monthly sales and provides data exchange.
-- **Ask** answers supported sales questions using the local records.
+- **Tables** opens first. Tap an available table to start a dine-in order, or an occupied table to view its orders and record payment. A table becomes available when all its orders are paid or cancelled. Use Edit floor plan to arrange tables.
+- **Counter** on the Tables screen starts and displays takeaway and delivery orders.
+- **Order slips** shows unpaid orders as movable slips.
+- **Food menu** manages categories, foods, prices and availability. Add, change or remove a food photo when editing an item.
+- **Sales history** shows paid, cancelled and refunded transactions. Green means paid, coral means refunded and grey means cancelled.
+- **Sales reports** shows daily, weekly and monthly sales and provides data exchange.
+- **Sales help** answers supported sales questions using the local records.
+
+Existing orders with a table are classified as dine-in when the database updates. Older orders without a table are classified as takeaway because their delivery type was not recorded.
 
 In the order picker, search by food or category, browse category chips, or use Popular for frequently ordered foods. Tap a food card or its plus button to add it, then review the total before saving.
 

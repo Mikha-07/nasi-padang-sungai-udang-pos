@@ -11,6 +11,9 @@ private fun newId(): String = UUID.randomUUID().toString()
 
 enum class OrderKind { ITEMISED, QUICK_TOTAL }
 enum class OrderStatus { UNPAID, PAID, CANCELLED, REFUNDED }
+enum class OrderChannel(val label: String) {
+    DINE_IN("Dine-in"), TAKEAWAY("Takeaway"), DELIVERY("Delivery")
+}
 
 @Entity(tableName = "categories")
 data class CategoryEntity(
@@ -59,7 +62,8 @@ data class OrderEntity(
     val paperX: Float = 0f,
     val paperY: Float = 0f,
     val statusReason: String? = null,
-    val statusChangedAtMillis: Long? = null
+    val statusChangedAtMillis: Long? = null,
+    @ColumnInfo(defaultValue = "'TAKEAWAY'") val channel: OrderChannel = OrderChannel.TAKEAWAY
 )
 
 // Keep the name and price as sold so later menu edits do not change history.

@@ -5,6 +5,8 @@ import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nasipadang.pos.data.MIGRATION_2_3
 import com.nasipadang.pos.data.MIGRATION_3_4
+import com.nasipadang.pos.data.MIGRATION_4_5
+import com.nasipadang.pos.data.OrderChannel
 import com.nasipadang.pos.data.MIGRATION_1_2
 import com.nasipadang.pos.data.PosDatabase
 import kotlinx.coroutines.flow.first
@@ -46,12 +48,14 @@ class TableMigrationTest {
             } finally {
                 legacy.close()
             }
-            val database = Room.databaseBuilder(context, PosDatabase::class.java, name).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
+            val database = Room.databaseBuilder(context, PosDatabase::class.java, name)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
             try {
                 val table = database.posDao().observeTables().first().single()
                 assertEquals("table1", table.id)
                 assertFalse(table.archived)
                 assertEquals("table1", database.posDao().observeOrder("order1").first()!!.tableId)
+                assertEquals(OrderChannel.DINE_IN, database.posDao().observeOrder("order1").first()!!.channel)
             } finally {
                 database.close()
             }

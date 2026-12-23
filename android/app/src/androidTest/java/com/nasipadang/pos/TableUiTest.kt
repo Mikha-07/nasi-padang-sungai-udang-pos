@@ -35,8 +35,6 @@ class TableUiTest {
             compose.setContent { NasiPadangPOSTheme { TablesScreen(dao, Modifier.fillMaxSize()) } }
             compose.waitUntil(15_000) { compose.onAllNodesWithText("Table 1").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Table 1").performClick()
-            compose.onNodeWithText("Mark occupied").performClick()
-            compose.waitUntil(10_000) { runBlocking { dao.observeTables().first().single().occupied } }
             compose.onNodeWithText("Close").performClick()
             compose.onNodeWithText("Table 1").performTouchInput {
                 swipe(start = center, end = center + Offset(80f, 55f), durationMillis = 700)

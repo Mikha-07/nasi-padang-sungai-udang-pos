@@ -62,8 +62,11 @@ abstract class PosDao {
     protected abstract suspend fun allOrderRecords(): List<TransactionRecord>
 
     @Transaction
-    open suspend fun readSnapshot(): PosSnapshot =
-        PosSnapshot(allCategories(), allFoods(), activeTables(), allOrderRecords())
+    open suspend fun readSnapshot(): PosSnapshot {
+        val orders = allOrderRecords()
+        val occupied = orders.filter { it.order.status == OrderStatus.UNPAID }.mapNotNull { it.order.tableId }.toSet()
+        return PosSnapshot(allCategories(), allFoods(), activeTables().map { it.copy(occupied = it.id in occupied) }, orders)
+    }
 
     @Query("DELETE FROM food_items")
     protected abstract suspend fun clearFoods()
@@ -102,8 +105,8 @@ abstract class PosDao {
     @Query("UPDATE orders SET paperX = :x, paperY = :y WHERE id = :id AND status = 'UNPAID'")
     protected abstract suspend fun updatePosition(id: String, x: Float, y: Float): Int
 
-    @Query("UPDATE orders SET tableId = :tableId WHERE id = :id AND status = 'UNPAID'")
-    protected abstract suspend fun updateOrderTable(id: String, tableId: String?): Int
+    @Query("UPDATE orders SET tableId = :tableId, channel = :channel WHERE id = :id AND status = 'UNPAID'")
+    protected abstract suspend fun updateOrderTable(id: String, tableId: String?, channel: OrderChannel): Int
 
     @Query("SELECT COUNT(*) FROM pos_tables WHERE number = :number COLLATE NOCASE AND archived = 0 AND id != :excludedId")
     protected abstract suspend fun tableNumberCount(number: String, excludedId: String): Int
@@ -131,9 +134,11 @@ abstract class PosDao {
     }
 
     @Transaction
-    open suspend fun moveOrderToTable(id: String, tableId: String?) {
+    open suspend fun moveOrderToTable(id: String, tableId: String?,
+        channel: OrderChannel = if (tableId == null) OrderChannel.TAKEAWAY else OrderChannel.DINE_IN) {
         checkTable(tableId)
-        check(updateOrderTable(id, tableId) == 1) { "This order is no longer on the board." }
+        checkChannel(tableId, channel)
+        check(updateOrderTable(id, tableId, channel) == 1) { "This order is no longer open." }
     }
 
     @Transaction
@@ -157,9 +162,6 @@ abstract class PosDao {
     @Query("UPDATE pos_tables SET number = :number, name = :name WHERE id = :id AND archived = 0")
     protected abstract suspend fun updateTableInfo(id: String, number: String, name: String): Int
 
-    @Query("UPDATE pos_tables SET occupied = :occupied WHERE id = :id AND archived = 0")
-    protected abstract suspend fun updateOccupancy(id: String, occupied: Boolean): Int
-
     @Query("UPDATE pos_tables SET positionX = :x, positionY = :y WHERE id = :id AND archived = 0")
     protected abstract suspend fun updateTablePosition(id: String, x: Float, y: Float): Int
 
@@ -177,10 +179,6 @@ abstract class PosDao {
         require(cleanName.length <= 80) { "Enter a table name of up to 80 characters." }
         require(tableNumberCount(cleanNumber, id) == 0) { "This table number already exists." }
         check(updateTableInfo(id, cleanNumber, cleanName) == 1) { "Table no longer exists." }
-    }
-
-    open suspend fun setTableOccupied(id: String, occupied: Boolean) {
-        check(updateOccupancy(id, occupied) == 1) { "Table no longer exists." }
     }
 
     open suspend fun saveTablePosition(id: String, position: BoardPosition) {
@@ -206,7 +204,6 @@ abstract class PosDao {
     open suspend fun archiveTable(id: String) {
         val table = findActiveTable(id) ?: throw IllegalStateException("Table no longer exists.")
         require(activeOrdersForTable(id) == 0) { "This table has unpaid orders. Move or pay them first." }
-        require(!table.occupied) { "Mark the table vacant before removing it." }
         check(archiveTableRecord(id) == 1) { "Table no longer exists." }
     }
 
@@ -250,9 +247,15 @@ abstract class PosDao {
         require(tableId == null || tableExists(tableId) == 1) { "Select an existing table." }
     }
 
+    private fun checkChannel(tableId: String?, channel: OrderChannel) {
+        require((channel == OrderChannel.DINE_IN) == (tableId != null)) { "Select a table for dine-in orders." }
+    }
+
     @Transaction
-    open suspend fun createItemisedOrder(lines: List<DraftLine>, charges: List<DraftCharge>, tableId: String? = null): String {
+    open suspend fun createItemisedOrder(lines: List<DraftLine>, charges: List<DraftCharge>, tableId: String? = null,
+        channel: OrderChannel = if (tableId == null) OrderChannel.TAKEAWAY else OrderChannel.DINE_IN): String {
         checkTable(tableId)
+        checkChannel(tableId, channel)
         require(lines.isNotEmpty() && lines.map { it.foodItemId }.distinct().size == lines.size) {
             "Select at least one food item."
         }
@@ -268,7 +271,7 @@ abstract class PosDao {
         }
         val total = calculateTotal(foods.map { PricedQuantity(it.first.priceSen, it.second) }, cleanedCharges.map { it.amountSen })
             ?: throw IllegalArgumentException("Check quantities, charges and the order total.")
-        val order = OrderEntity(tableId = tableId, kind = OrderKind.ITEMISED, totalSen = total)
+        val order = OrderEntity(tableId = tableId, kind = OrderKind.ITEMISED, totalSen = total, channel = channel)
         insertOrder(order)
         insertLines(foods.map { (food, quantity) ->
             OrderLineEntity(orderId = order.id, foodItemId = food.id, itemName = food.name,
@@ -281,12 +284,14 @@ abstract class PosDao {
     }
 
     @Transaction
-    open suspend fun createQuickOrder(totalSen: Long, description: String?, tableId: String? = null): String {
+    open suspend fun createQuickOrder(totalSen: Long, description: String?, tableId: String? = null,
+        channel: OrderChannel = if (tableId == null) OrderChannel.TAKEAWAY else OrderChannel.DINE_IN): String {
         checkTable(tableId)
+        checkChannel(tableId, channel)
         require(totalSen in 1..MAX_ORDER_SEN) { "Enter a valid total." }
         val cleaned = description?.trim()?.takeIf { it.isNotEmpty() }
         require(cleaned == null || cleaned.length <= 200) { "Keep the description under 201 characters." }
-        val order = OrderEntity(tableId = tableId, kind = OrderKind.QUICK_TOTAL, description = cleaned, totalSen = totalSen)
+        val order = OrderEntity(tableId = tableId, kind = OrderKind.QUICK_TOTAL, description = cleaned, totalSen = totalSen, channel = channel)
         insertOrder(order)
         return order.id
     }
@@ -345,7 +350,7 @@ abstract class PosDao {
 @Database(
     entities = [CategoryEntity::class, FoodItemEntity::class, PosTableEntity::class,
         OrderEntity::class, OrderLineEntity::class, OrderChargeEntity::class, PaymentEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class PosDatabase : RoomDatabase() {
@@ -356,7 +361,7 @@ abstract class PosDatabase : RoomDatabase() {
 
         fun get(context: Context): PosDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, PosDatabase::class.java, "nasipadang.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
         }
     }
 }

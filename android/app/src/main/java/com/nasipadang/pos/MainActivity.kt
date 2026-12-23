@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.nasipadang.pos.data.PosDatabase
+import com.nasipadang.pos.data.OrderChannel
 import com.nasipadang.pos.ui.assistant.AssistantScreen
 import com.nasipadang.pos.ui.exchange.DataExchangeScreen
 import com.nasipadang.pos.ui.history.HistoryScreen
@@ -56,9 +58,9 @@ import com.nasipadang.pos.ui.tables.TablesScreen
 import com.nasipadang.pos.ui.theme.NasiPadangPOSTheme
 
 private enum class Screen(val label: String, val icon: ImageVector) {
-    FLOOR("Floor plan", Icons.Default.Place), BOARD("Paper board", Icons.Default.Home), MENU("Menu", Icons.Default.List),
-    HISTORY("History", Icons.Default.DateRange),
-    REPORTS("Reports", Icons.Default.Info), ASSISTANT("Ask", Icons.Default.Search)
+    FLOOR("Tables", Icons.Default.Place), BOARD("Order slips", Icons.Default.Home), MENU("Food menu", Icons.Default.List),
+    HISTORY("Sales history", Icons.Default.DateRange),
+    REPORTS("Sales reports", Icons.Default.Info), ASSISTANT("Sales help", Icons.Default.Search)
 }
 
 class MainActivity : ComponentActivity() {
@@ -91,6 +93,7 @@ private fun PosHome(database: PosDatabase) {
     var screen by rememberSaveable { mutableStateOf(Screen.FLOOR) }
     var creatingOrder by rememberSaveable { mutableStateOf(false) }
     var orderTableId by rememberSaveable { mutableStateOf<String?>(null) }
+    var orderChannel by rememberSaveable { mutableStateOf(OrderChannel.TAKEAWAY) }
     var exchanging by rememberSaveable { mutableStateOf(false) }
     val dao = database.posDao()
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -98,7 +101,7 @@ private fun PosHome(database: PosDatabase) {
         val showNavigation = !creatingOrder && !exchanging
         Row(Modifier.fillMaxSize()) {
             if (useRail && showNavigation) {
-                NavigationRail {
+                NavigationRail(modifier = Modifier.width(112.dp)) {
                     Image(painterResource(R.drawable.jpos_mark), contentDescription = null,
                         modifier = Modifier.size(42.dp))
                     Spacer(Modifier.height(16.dp))
@@ -127,13 +130,16 @@ private fun PosHome(database: PosDatabase) {
                         style = MaterialTheme.typography.headlineMedium)
                     if (creatingOrder) {
                         NewOrderScreen(dao, onClose = { creatingOrder = false; orderTableId = null },
-                            modifier = Modifier.weight(1f), initialTableId = orderTableId)
+                            modifier = Modifier.weight(1f), initialTableId = orderTableId, initialChannel = orderChannel)
                     } else when (screen) {
                         Screen.FLOOR -> com.nasipadang.pos.ui.tables.FloorOrdersScreen(dao, Modifier.weight(1f), onNewOrder = {
-                            orderTableId = it; creatingOrder = true
-                        }, onPaperBoard = { screen = Screen.BOARD })
+                            orderTableId = it; orderChannel = if (it == null) OrderChannel.TAKEAWAY else OrderChannel.DINE_IN
+                            creatingOrder = true
+                        }, onPaperBoard = { screen = Screen.BOARD }, onCounterOrder = {
+                            orderTableId = null; orderChannel = it; creatingOrder = true
+                        })
                         Screen.BOARD -> OrderBoardScreen(dao, onNewOrder = {
-                            orderTableId = null; creatingOrder = true
+                            orderTableId = null; orderChannel = OrderChannel.TAKEAWAY; creatingOrder = true
                         }, modifier = Modifier.weight(1f))
                         Screen.MENU -> MenuScreen(dao, Modifier.weight(1f))
                         Screen.HISTORY -> HistoryScreen(dao, Modifier.weight(1f))

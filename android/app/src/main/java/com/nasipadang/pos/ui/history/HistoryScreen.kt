@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -27,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.nasipadang.pos.data.OrderStatus
 import com.nasipadang.pos.data.PosDao
@@ -51,6 +53,15 @@ fun formatEventTime(time: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).apply {
         timeZone = java.util.TimeZone.getTimeZone(RestaurantZone)
     }.format(Date(time))
+
+private fun statusColor(status: OrderStatus): Color = when (status) {
+    OrderStatus.PAID -> Color(0xFFE0F1E3)
+    OrderStatus.REFUNDED -> Color(0xFFFFE1D8)
+    OrderStatus.CANCELLED -> Color(0xFFE6E8EC)
+    OrderStatus.UNPAID -> Color(0xFFFFEDC8)
+}
+
+private fun statusLabel(status: OrderStatus) = status.name.lowercase().replaceFirstChar(Char::uppercase)
 
 @Composable
 fun HistoryScreen(dao: PosDao, modifier: Modifier = Modifier) {
@@ -88,10 +99,11 @@ fun HistoryScreen(dao: PosDao, modifier: Modifier = Modifier) {
         if (visible.isEmpty() && !invalid) Text("No transactions match this filter.")
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(visible, key = { it.order.id }) { record ->
-                Card(modifier = Modifier.fillMaxWidth()) {
+                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = statusColor(record.order.status))) {
                     Column(Modifier.padding(12.dp)) {
-                        Text("Order ${orderReference(record.order.id)} · ${record.order.status}",
+                        Text("Order ${orderReference(record.order.id)} · ${statusLabel(record.order.status)}",
                             style = MaterialTheme.typography.titleMedium)
+                        Text(record.order.channel.label, style = MaterialTheme.typography.labelLarge)
                         Text(formatEventTime(record.eventTime()))
                         Text(formatRinggit(record.order.totalSen))
                         TextButton(onClick = { selected = record.order.id }) { Text("View details") }
@@ -106,7 +118,7 @@ fun HistoryScreen(dao: PosDao, modifier: Modifier = Modifier) {
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("${record.order.status} · ${formatEventTime(record.eventTime())}")
+                    Text("${statusLabel(record.order.status)} · ${record.order.channel.label} · ${formatEventTime(record.eventTime())}")
                     record.lines.forEach { Text("${it.quantity} × ${it.itemName} · ${formatRinggit(it.unitPriceSen * it.quantity)}") }
                     record.charges.forEach { Text("${it.description} · ${formatRinggit(it.amountSen)}") }
                     record.order.description?.let { Text(it) }

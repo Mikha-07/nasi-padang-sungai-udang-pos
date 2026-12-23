@@ -202,7 +202,7 @@ private fun PaperSlip(
         Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Order ${orderReference(order.id)}", style = MaterialTheme.typography.titleMedium,
                 maxLines = 1, color = Color(0xFF392D21))
-            Text(table?.let { "Table ${it.number} · ${it.name}" } ?: "No table",
+            Text(table?.let { "Table ${it.number} · ${it.name}" } ?: order.channel.label,
                 style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = Color(0xFF584532))
             HorizontalDivider(color = Color(0xFFD8C5A1))

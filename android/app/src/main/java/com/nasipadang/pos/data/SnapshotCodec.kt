@@ -29,7 +29,7 @@ fun encodeSnapshot(snapshot: PosSnapshot): String = JSONObject()
     .put("orders", jsonArray(snapshot.orders) { r ->
         val o = r.order
         JSONObject().put("id", o.id).put("tableId", o.tableId ?: JSONObject.NULL)
-            .put("kind", o.kind.name).put("status", o.status.name)
+            .put("kind", o.kind.name).put("status", o.status.name).put("channel", o.channel.name)
             .put("description", o.description ?: JSONObject.NULL).put("totalSen", o.totalSen)
             .put("createdAtMillis", o.createdAtMillis).put("statusReason", o.statusReason ?: JSONObject.NULL)
             .put("statusChangedAtMillis", o.statusChangedAtMillis ?: JSONObject.NULL)

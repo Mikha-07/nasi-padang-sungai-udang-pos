@@ -152,7 +152,13 @@ function history(){
     .filter(o=>{const d=day(o.statusChangedAtMillis||o.payment?.paidAtMillis||o.createdAtMillis);return (!from||d>=from)&&(!to||d<=to);})
     .sort((a,b)=>(b.statusChangedAtMillis||b.payment?.paidAtMillis||b.createdAtMillis)-(a.statusChangedAtMillis||a.payment?.paidAtMillis||a.createdAtMillis));
   if(!list.length)main.append(node("p","No matching transactions."));
-  for(const o of list){const c=card("Order "+o.id.slice(0,8).toUpperCase());c.append(node("p",o.status+" · "+day(o.statusChangedAtMillis||o.payment?.paidAtMillis||o.createdAtMillis)+" · "+money(o.totalSen)),button("Details",()=>orderDetails(o)));main.append(c);}
+  for(const o of list){
+    const c=card("Order "+o.id.slice(0,8).toUpperCase());
+    c.classList.add("history-"+o.status.toLowerCase());
+    const label=o.status.charAt(0)+o.status.slice(1).toLowerCase();
+    const channel=({DINE_IN:"Dine-in",TAKEAWAY:"Takeaway",DELIVERY:"Delivery"})[o.channel]||(o.tableId?"Dine-in":"Takeaway");
+    c.append(node("p",label+" · "+channel+" · "+day(o.statusChangedAtMillis||o.payment?.paidAtMillis||o.createdAtMillis)+" · "+money(o.totalSen)),button("Details",()=>orderDetails(o)));main.append(c);
+  }
 }
 function orderDetails(o){
   const lines=(o.lines||[]).map(l=>node("p",l.quantity+" × "+l.itemName+" · "+money(l.quantity*l.unitPriceSen)));

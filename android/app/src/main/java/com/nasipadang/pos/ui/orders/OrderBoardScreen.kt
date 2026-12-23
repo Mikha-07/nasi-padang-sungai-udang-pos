@@ -1,6 +1,7 @@
 package com.nasipadang.pos.ui.orders
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +17,13 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
+import com.nasipadang.pos.ui.EmptyPanel
+import com.nasipadang.pos.ui.SectionHeading
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -51,16 +59,27 @@ fun OrderBoardScreen(dao: PosDao, onNewOrder: () -> Unit, modifier: Modifier = M
     val scope = rememberCoroutineScope()
     androidx.compose.foundation.layout.Box(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onNewOrder, modifier = Modifier.fillMaxWidth()) { Text("New order") }
-            Text("Unpaid orders (${orders.size})", style = MaterialTheme.typography.titleLarge)
-            Text("Drag slips to arrange them. Swipe empty space to pan. Tap a slip for details.",
-                style = MaterialTheme.typography.bodySmall)
-            PaperBoard(
+            SectionHeading("Order board", "${orders.size} unpaid orders") {
+                Button(onClick = onNewOrder) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Text("New order")
+                }
+            }
+            if (orders.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    EmptyPanel(Icons.Default.Home, "No open orders",
+                        "Create an order to place the first slip on the board.", "Create order", onNewOrder)
+                }
+            } else {
+                Text("Tap a slip for details. Drag to arrange, or swipe empty space to move around.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                PaperBoard(
                 orders = orders, tables = tables, dao = dao,
                 onOpen = { selectedId = it },
                 onError = { message -> scope.launch { messages.showSnackbar(message) } },
                 modifier = Modifier.weight(1f).fillMaxWidth()
-            )
+                )
+            }
         }
         SnackbarHost(hostState = messages, modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
     }

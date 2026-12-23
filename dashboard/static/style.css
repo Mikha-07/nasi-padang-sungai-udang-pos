@@ -26,3 +26,11 @@ button:hover,.button:hover{background:#ffe6d5}button.active,#sync{background:#b8
 .food-photo,.food-placeholder{width:56px;height:56px;border-radius:10px;object-fit:cover;flex:none}
 .food-placeholder{display:grid;place-items:center;background:#d8efec;font-size:1.4rem}
 button:focus-visible,input:focus-visible,select:focus-visible,.button:focus-within{outline:3px solid #176a70;outline-offset:2px}
+.section-heading{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;margin:.5rem 0 1rem}
+button.primary{background:#b83c16;color:#fff;border-color:#b83c16}
+.menu-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:1rem;align-items:start}
+.menu-group{margin:.8rem 0}.menu-group .section-heading{margin:0 0 .6rem}
+.food-row{padding:.65rem 0;border-top:1px solid #eadfd4;flex-wrap:nowrap}
+.food-row>span:not(.food-placeholder){flex:1;font-weight:600}
+[hidden]{display:none!important}
+main>input[aria-label="Find food"]{width:min(100%,420px);margin-bottom:.5rem}

@@ -159,13 +159,29 @@ function orderDetails(o){
   showDialog("Order "+o.id.slice(0,8).toUpperCase(),[node("p",o.status),...lines,...charges,node("p",o.description||""),node("strong","Total "+money(o.totalSen)),node("p",o.payment?"Payment: "+o.payment.method:"No payment"),node("p",o.statusReason||"")],[]);
 }
 function menu(){
-  main.append(node("h2","Menu management"),row(button("Add category",()=>editCategory(null)),button("Add food",()=>editFood(null))));
+  const heading=node("div",null,"section-heading");
+  const title=node("div");title.append(node("h2","Menu management"),node("p",state.data.foods.length+" foods · "+state.data.categories.length+" categories","muted"));
+  heading.append(title,row(button("Add category",()=>editCategory(null)),button("Add food",()=>editFood(null),"primary")));
+  const search=node("input");search.type="search";search.placeholder="Find food";search.setAttribute("aria-label","Find food");
+  const groups=node("div",null,"menu-groups");
+  main.append(heading,search,groups);
   for(const c of state.data.categories){
-    const box=card(c.name);box.append(button("Edit category",()=>editCategory(c)));
+    const box=card();box.classList.add("menu-group");
+    const head=node("div",null,"section-heading");head.append(node("h2",c.name),button("Edit category",()=>editCategory(c)));
+    box.append(head);
     for(const f of state.data.foods.filter(x=>x.categoryId===c.id)){
-      box.append(row(foodImage(f.photoBase64),node("span",f.name+" · "+money(f.priceSen)+(f.enabled?"":" · Disabled")),button("Edit",()=>editFood(f))));
-    }main.append(box);
+      const item=row(foodImage(f.photoBase64),node("span",f.name+" · "+money(f.priceSen)+(f.enabled?"":" · Disabled")),button("Edit",()=>editFood(f)));
+      item.classList.add("food-row");item.dataset.name=f.name.toLowerCase();box.append(item);
+    }groups.append(box);
   }
+  search.oninput=()=>{
+    const q=search.value.trim().toLowerCase();
+    for(const group of groups.children){
+      const foods=[...group.querySelectorAll(".food-row")];
+      foods.forEach(f=>f.hidden=!f.dataset.name.includes(q));
+      group.hidden=!!q&&!foods.some(f=>!f.hidden);
+    }
+  };
   if(!state.data.categories.length)main.append(node("p","Import a tablet snapshot or add a category."));
   main.append(node("p","Export the menu and import it on the tablet to apply changes.","muted"));
 }

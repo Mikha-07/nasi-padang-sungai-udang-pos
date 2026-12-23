@@ -26,6 +26,12 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material3.Icon
+import com.nasipadang.pos.ui.EmptyPanel
+import com.nasipadang.pos.ui.SectionHeading
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -65,16 +71,28 @@ fun TablesScreen(dao: PosDao, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     Box(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("Add table") }
+            SectionHeading("Floor plan", "${tables.size} tables · ${tables.count { it.occupied }} occupied") {
+                Button(onClick = { adding = true }) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Text("Add table")
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatusLegend(Color(0xFFF5C5BF), "Occupied")
                 StatusLegend(Color(0xFFC6E5C7), "Vacant")
             }
             Text("Drag tables to arrange the floor plan. Tap a table to manage it.",
                 style = MaterialTheme.typography.bodySmall)
-            TableFloorPlan(dao, tables, onOpen = { editingId = it }, onError = {
-                scope.launch { messages.showSnackbar(it) }
-            }, modifier = Modifier.weight(1f).fillMaxWidth())
+            if (tables.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    EmptyPanel(Icons.Default.Place, "No tables yet", "Add a table to start your floor plan.",
+                        "Add table", { adding = true })
+                }
+            } else {
+                TableFloorPlan(dao, tables, onOpen = { editingId = it }, onError = {
+                    scope.launch { messages.showSnackbar(it) }
+                }, modifier = Modifier.weight(1f).fillMaxWidth())
+            }
         }
         SnackbarHost(hostState = messages, modifier = Modifier.align(Alignment.BottomCenter))
     }

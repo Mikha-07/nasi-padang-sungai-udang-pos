@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import com.nasipadang.pos.ui.MenuPhoto
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -84,6 +87,7 @@ internal fun ChoiceField(label: String, options: List<Pair<String, String>>, sel
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val foods by remember(dao) { dao.observeFoodItems() }.collectAsState(initial = emptyList())
     val categories by remember(dao) { dao.observeCategories() }.collectAsState(initial = emptyList())
@@ -97,6 +101,7 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
     var categoryFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var tableId by rememberSaveable { mutableStateOf("") }
     var showCharge by remember { mutableStateOf(false) }
+    var showReview by rememberSaveable { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
@@ -143,8 +148,9 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
                     }
                 }
             } else {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                stickyHeader {
+                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = search, onValueChange = { search = it },
                             label = { Text("Find food") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -154,6 +160,10 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
                                     label = { Text(category.name) })
                             }
                         }
+                    }
+                }
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Custom charges", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                             OutlinedButton(onClick = { showCharge = true }) { Text("Add charge") }
@@ -206,9 +216,19 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
                 }
             }
         }
-        Text("${quantities.values.sum()} items selected", style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("Total  ${total?.let(::formatRinggit) ?: "—"}", style = MaterialTheme.typography.titleLarge)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(if (kind == OrderKind.ITEMISED) "${quantities.values.sum()} items selected" else "Quick total",
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(total?.let(::formatRinggit) ?: "—", style = MaterialTheme.typography.headlineSmall)
+            }
+            if (kind == OrderKind.ITEMISED) {
+                OutlinedButton(enabled = quantities.isNotEmpty() || charges.isNotEmpty(), onClick = { showReview = true }) {
+                    Text("Review")
+                }
+            }
+        }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Button(enabled = !saving, modifier = Modifier.fillMaxWidth(), onClick = {
             if (total == null) {
@@ -235,6 +255,30 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
                 }
             }
         }) { Text(if (saving) "Saving…" else "Save unpaid order") }
+    }
+    if (showReview) {
+        AlertDialog(onDismissRequest = { showReview = false }, title = { Text("Review order") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    quantities.forEach { (id, count) ->
+                        val food = byId[id]
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("${count} × ${food?.name ?: "Unavailable food"}")
+                                if (food != null) Text(formatRinggit(food.priceSen * count), style = MaterialTheme.typography.bodySmall)
+                            }
+                            TextButton(onClick = { quantities = quantities - id; error = null }) { Text("Remove") }
+                        }
+                    }
+                    charges.forEachIndexed { index, charge ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${charge.description} · ${formatRinggit(charge.amountSen)}", Modifier.weight(1f))
+                            TextButton(onClick = { charges = charges.filterIndexed { i, _ -> i != index } }) { Text("Remove") }
+                        }
+                    }
+                    Text("Total ${total?.let(::formatRinggit) ?: "—"}", style = MaterialTheme.typography.titleLarge)
+                }
+            }, confirmButton = { Button(onClick = { showReview = false }) { Text("Done") } })
     }
     if (showCharge) {
         ChargeDialog(onDismiss = { showCharge = false }, onAdd = {

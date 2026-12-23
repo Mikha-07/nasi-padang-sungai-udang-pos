@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -99,6 +100,33 @@ class WorkspaceTests(unittest.TestCase):
         data["expenses"] = [{"id": "e", "category": "STOCK", "amountSen": -1,
                              "date": "2026-12-23", "updatedAtMillis": 1}]
         self.assertEqual(self.client.put("/api/workspace", json={"revision": 0, "data": data}).status_code, 422)
+
+    def test_tablet_receives_latest_orders_and_tables(self):
+        data = snapshot()
+        data["orders"] = [{"id": "o", "status": "UNPAID", "tableId": "t", "updatedAtMillis": 20}]
+        data["tables"] = [{"id": "t", "number": "1", "positionX": 30, "updatedAtMillis": 20}]
+        body = {"eventId": "first", "deviceId": "tablet", "baseCatalogRevision": None,
+                "catalogChanged": True, "snapshot": data}
+        self.assertEqual(self.client.post("/api/tablet-sync", json=body).status_code, 200)
+        stale = snapshot()
+        stale["orders"] = [{"id": "o", "status": "UNPAID", "tableId": "old", "updatedAtMillis": 10}]
+        stale["tables"] = [{"id": "t", "number": "2", "positionX": 5, "updatedAtMillis": 10}]
+        response = self.client.post("/api/tablet-sync", json={**body, "eventId": "second",
+            "catalogChanged": False, "snapshot": stale}).json()
+        self.assertEqual(response["orders"][0]["tableId"], "t")
+        self.assertEqual(response["tables"][0]["positionX"], 30)
+
+    def test_ai_advice_requires_configuration_and_uses_summary(self):
+        body = {"question": "What should we focus on?", "period": "DAY", "dateRange": "2026-12-23",
+                "grossSen": 1000, "refundSen": 0, "netSen": 1000, "payments": 1,
+                "byChannel": {"Takeaway": 1000}, "byMethod": {"Cash": 1000}, "topFoods": {"Ayam": 1}}
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "", "OPENAI_MODEL": ""}):
+            self.assertEqual(self.client.post("/api/sales-advice", json=body).status_code, 503)
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "test", "OPENAI_MODEL": "test-model"}), \
+                patch("server.generate_sales_advice", return_value="Review takeaway sales.") as generate:
+            response = self.client.post("/api/sales-advice", json=body)
+            self.assertEqual(response.json()["answer"], "Review takeaway sales.")
+            self.assertEqual(generate.call_args.args[0].grossSen, 1000)
 
 
 if __name__ == "__main__":

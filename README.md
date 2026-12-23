@@ -1,6 +1,12 @@
 # Nasi Padang Sungai Udang POS
 
-An offline-first Android restaurant POS with a local management dashboard.
+An offline-first restaurant POS with a local management dashboard.
+
+## Flutter for iPad and Android
+
+The shared app is in [flutter_pos](flutter_pos/README.md). It supports order slips, the sales floor, menu photos, reports, expenses, data exchange and optional AI sales advice. The original Android app remains available below.
+
+An iPad build requires a Mac with Xcode and Apple signing. Export a snapshot from the original Android app before switching devices.
 
 ## Android
 

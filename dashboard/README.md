@@ -26,9 +26,15 @@ If the service has a newer copy, export your browser snapshot before reloading t
 
 ## Automatic exchange
 
-The tablet can exchange snapshots with a running service using the address entered under Data exchange. The background task retries pending copies when connectivity returns. It runs periodically and can also be triggered with Sync now. If both sides changed the menu, the tablet asks which copy to keep.
+The tablet can exchange snapshots with a running service using the address entered under Data exchange. The original Android app schedules background retries. Flutter syncs on launch, resume and every 15 minutes while open, and supports Sync now. iPadOS can suspend the app. If both sides changed the menu, the tablet asks which copy to keep.
 
 The local service is intended for development. A cloud database and a remotely accessible service have not been provisioned. The service does not include authenticated access and should remain local until a production setup is provided. Automatic tablet exchange requires a reachable HTTPS service, so the local loopback address cannot be used directly from the tablet.
+
+## Optional AI sales advice
+
+Set `OPENAI_API_KEY` and `OPENAI_MODEL` in the dashboard service environment, then restart it. Install the updated requirements first. The Flutter app sends a question and aggregated sales figures only when someone taps an AI button in Sales help. Requests can incur API charges. The API key stays on the service.
+
+The local answers continue to work without AI configuration. The bundled service has no authenticated access. Keep it local until an appropriate production deployment is arranged.
 
 ## Tests
 

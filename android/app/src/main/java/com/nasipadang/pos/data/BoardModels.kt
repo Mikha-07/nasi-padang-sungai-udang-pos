@@ -3,6 +3,8 @@ package com.nasipadang.pos.data
 import androidx.room.Embedded
 import androidx.room.Relation
 
+data class FoodPopularity(val foodItemId: String, val quantity: Long)
+
 data class BoardOrder(
     @Embedded val order: OrderEntity,
     @Relation(parentColumn = "id", entityColumn = "orderId") val lines: List<OrderLineEntity>,

@@ -95,7 +95,7 @@ fun OrderBoardScreen(dao: PosDao, onNewOrder: () -> Unit, modifier: Modifier = M
 }
 
 @Composable
-private fun OrderDetails(dao: PosDao, order: OrderEntity, onDismiss: () -> Unit, onMove: () -> Unit) {
+internal fun OrderDetails(dao: PosDao, order: OrderEntity, onDismiss: () -> Unit, onMove: () -> Unit) {
     val lines by remember(dao, order.id) { dao.observeOrderLines(order.id) }.collectAsState(initial = emptyList())
     val charges by remember(dao, order.id) { dao.observeOrderCharges(order.id) }.collectAsState(initial = emptyList())
     var method by rememberSaveable { mutableStateOf(PaymentMethod.CASH) }
@@ -156,7 +156,7 @@ private fun OrderDetails(dao: PosDao, order: OrderEntity, onDismiss: () -> Unit,
 }
 
 @Composable
-private fun MoveTableDialog(dao: PosDao, order: OrderEntity, tables: List<PosTableEntity>, onDismiss: () -> Unit) {
+internal fun MoveTableDialog(dao: PosDao, order: OrderEntity, tables: List<PosTableEntity>, onDismiss: () -> Unit) {
     var selected by rememberSaveable(order.id) { mutableStateOf(order.tableId.orEmpty()) }
     var adding by rememberSaveable { mutableStateOf(false) }
     var number by rememberSaveable { mutableStateOf("") }

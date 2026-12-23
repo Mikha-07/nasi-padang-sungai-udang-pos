@@ -88,6 +88,14 @@ abstract class PosDao {
     @Query("SELECT * FROM orders WHERE status = 'UNPAID' ORDER BY createdAtMillis, id")
     abstract fun observeBoardOrders(): Flow<List<BoardOrder>>
 
+    @Query("""
+        SELECT l.foodItemId AS foodItemId, SUM(l.quantity) AS quantity
+        FROM order_lines l INNER JOIN orders o ON o.id = l.orderId
+        WHERE o.status IN ('PAID', 'UNPAID')
+        GROUP BY l.foodItemId ORDER BY quantity DESC LIMIT 12
+    """)
+    abstract fun observeFoodPopularity(): Flow<List<FoodPopularity>>
+
     @Query("SELECT * FROM orders WHERE status = 'UNPAID' ORDER BY createdAtMillis, id")
     protected abstract suspend fun unpaidOrders(): List<OrderEntity>
 

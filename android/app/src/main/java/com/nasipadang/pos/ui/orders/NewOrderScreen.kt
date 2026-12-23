@@ -12,8 +12,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.ui.platform.LocalConfiguration
 import com.nasipadang.pos.ui.MenuPhoto
+import com.nasipadang.pos.data.foodSearchScore
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -88,10 +95,11 @@ internal fun ChoiceField(label: String, options: List<Pair<String, String>>, sel
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifier, initialTableId: String? = null) {
     val foods by remember(dao) { dao.observeFoodItems() }.collectAsState(initial = emptyList())
     val categories by remember(dao) { dao.observeCategories() }.collectAsState(initial = emptyList())
     val tables by remember(dao) { dao.observeTables() }.collectAsState(initial = emptyList())
+    val popular by remember(dao) { dao.observeFoodPopularity() }.collectAsState(initial = emptyList())
     var kind by rememberSaveable { mutableStateOf(OrderKind.ITEMISED) }
     var quantities by rememberSaveable(stateSaver = QuantitySaver) { mutableStateOf(emptyMap<String, Int>()) }
     var charges by rememberSaveable(stateSaver = ChargeSaver) { mutableStateOf(emptyList<DraftCharge>()) }
@@ -99,7 +107,8 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
     var description by rememberSaveable { mutableStateOf("") }
     var search by rememberSaveable { mutableStateOf("") }
     var categoryFilter by rememberSaveable { mutableStateOf<String?>(null) }
-    var tableId by rememberSaveable { mutableStateOf("") }
+    var popularOnly by rememberSaveable { mutableStateOf(false) }
+    var tableId by rememberSaveable(initialTableId) { mutableStateOf(initialTableId.orEmpty()) }
     var showCharge by remember { mutableStateOf(false) }
     var showReview by rememberSaveable { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
@@ -113,7 +122,7 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
     val itemTotal = if (priced.size == quantities.size) calculateTotal(priced, charges.map { it.amountSen }) else null
     val total = if (kind == OrderKind.ITEMISED) itemTotal else parseRinggit(quickPrice)
     val hasDraft = quantities.isNotEmpty() || charges.isNotEmpty() || quickPrice.isNotBlank() ||
-        description.isNotBlank() || tableId.isNotEmpty()
+        description.isNotBlank() || tableId != initialTableId.orEmpty()
     val goBack = { if (!saving) { if (hasDraft) confirmDiscard = true else onClose() } }
     BackHandler(onBack = goBack)
 
@@ -151,32 +160,31 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
                 stickyHeader {
                     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = search, onValueChange = { search = it },
-                            label = { Text("Find food") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = search, onValueChange = {
+                            search = it
+                            if (it.isNotBlank()) { categoryFilter = null; popularOnly = false }
+                        },
+                            label = { Text("Find food or category") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            trailingIcon = { if (search.isNotEmpty()) IconButton(onClick = { search = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear search")
+                            } })
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = categoryFilter == null, onClick = { categoryFilter = null }, label = { Text("All food") })
+                            FilterChip(selected = categoryFilter == null && !popularOnly, onClick = {
+                                categoryFilter = null; popularOnly = false
+                            }, label = { Text("All food") })
+                            if (popular.isNotEmpty()) FilterChip(selected = popularOnly, onClick = {
+                                popularOnly = true; categoryFilter = null; search = ""
+                            }, label = { Text("Popular") })
                             categories.forEach { category ->
-                                FilterChip(selected = categoryFilter == category.id, onClick = { categoryFilter = category.id },
+                                FilterChip(selected = categoryFilter == category.id, onClick = { categoryFilter = category.id; popularOnly = false },
                                     label = { Text(category.name) })
                             }
                         }
                     }
                 }
-                item {
+                if (priced.size != quantities.size || available.isEmpty()) item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Custom charges", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                            OutlinedButton(onClick = { showCharge = true }) { Text("Add charge") }
-                        }
-                        charges.forEachIndexed { index, charge ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("${charge.description} · ${formatRinggit(charge.amountSen)}", modifier = Modifier.weight(1f))
-                                TextButton(onClick = { charges = charges.filterIndexed { i, _ -> i != index } }) { Text("Remove") }
-                            }
-                        }
-                        if (quantities.isNotEmpty()) {
-                            TextButton(onClick = { quantities = emptyMap(); error = null }) { Text("Clear food selection") }
-                        }
                         if (priced.size != quantities.size) {
                             Text("A selected food is unavailable. Clear the selection and add available items.",
                                 color = MaterialTheme.colorScheme.error)
@@ -184,13 +192,32 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
                         if (available.isEmpty()) Text("No enabled foods. Add food in Menu first.")
                     }
                 }
-                val filtered = available.filter { (categoryFilter == null || it.categoryId == categoryFilter) &&
-                    it.name.contains(search.trim(), ignoreCase = true) }
+                val popularity = popular.associate { it.foodItemId to it.quantity }
+                val categoryNames = categories.associate { it.id to it.name }
+                val filtered = available.mapNotNull { food ->
+                    val score = foodSearchScore(food.name, categoryNames[food.categoryId].orEmpty(), search)
+                    if (score != null && (categoryFilter == null || food.categoryId == categoryFilter) &&
+                        (!popularOnly || food.id in popularity)) food to score else null
+                }.sortedWith(compareBy<Pair<com.nasipadang.pos.data.FoodItemEntity, Int>> { it.second }
+                    .thenByDescending { popularity[it.first.id] ?: 0L }.thenBy { it.first.name.lowercase() })
+                    .map { it.first }
+                if (filtered.isEmpty() && available.isNotEmpty()) {
+                    item {
+                        Text("No matching food. Try another name or category.")
+                        TextButton(onClick = { search = ""; categoryFilter = null; popularOnly = false }) { Text("Show all food") }
+                    }
+                }
                 items(filtered.chunked(columns)) { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { food ->
                     val count = quantities[food.id] ?: 0
-                    Card(modifier = Modifier.weight(1f)) {
+                    Card(onClick = {
+                        if (count < MAX_LINE_QUANTITY) quantities = quantities + (food.id to count + 1)
+                        error = null
+                    }, modifier = Modifier.weight(1f), colors = CardDefaults.cardColors(
+                        containerColor = if (count > 0) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceVariant
+                    )) {
                         Row(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             MenuPhoto(food.photoBase64, Modifier.size(56.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -260,6 +287,7 @@ fun NewOrderScreen(dao: PosDao, onClose: () -> Unit, modifier: Modifier = Modifi
         AlertDialog(onDismissRequest = { showReview = false }, title = { Text("Review order") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { showReview = false; showCharge = true }) { Text("Add custom charge") }
                     quantities.forEach { (id, count) ->
                         val food = byId[id]
                         Row(verticalAlignment = Alignment.CenterVertically) {

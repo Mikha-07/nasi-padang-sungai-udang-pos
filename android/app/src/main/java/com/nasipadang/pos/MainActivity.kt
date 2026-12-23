@@ -56,8 +56,8 @@ import com.nasipadang.pos.ui.tables.TablesScreen
 import com.nasipadang.pos.ui.theme.NasiPadangPOSTheme
 
 private enum class Screen(val label: String, val icon: ImageVector) {
-    BOARD("Board", Icons.Default.Home), MENU("Menu", Icons.Default.List),
-    TABLES("Tables", Icons.Default.Place), HISTORY("History", Icons.Default.DateRange),
+    FLOOR("Floor plan", Icons.Default.Place), BOARD("Paper board", Icons.Default.Home), MENU("Menu", Icons.Default.List),
+    HISTORY("History", Icons.Default.DateRange),
     REPORTS("Reports", Icons.Default.Info), ASSISTANT("Ask", Icons.Default.Search)
 }
 
@@ -88,8 +88,9 @@ private fun BrandHeader(showLogo: Boolean) {
 
 @Composable
 private fun PosHome(database: PosDatabase) {
-    var screen by rememberSaveable { mutableStateOf(Screen.BOARD) }
+    var screen by rememberSaveable { mutableStateOf(Screen.FLOOR) }
     var creatingOrder by rememberSaveable { mutableStateOf(false) }
+    var orderTableId by rememberSaveable { mutableStateOf<String?>(null) }
     var exchanging by rememberSaveable { mutableStateOf(false) }
     val dao = database.posDao()
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -124,14 +125,17 @@ private fun PosHome(database: PosDatabase) {
                     BrandHeader(showLogo = !useRail || !showNavigation)
                     Text(if (creatingOrder) "New order" else if (exchanging) "Data exchange" else screen.label,
                         style = MaterialTheme.typography.headlineMedium)
-                    when (screen) {
-                        Screen.BOARD -> if (creatingOrder) {
-                            NewOrderScreen(dao, onClose = { creatingOrder = false }, modifier = Modifier.weight(1f))
-                        } else {
-                            OrderBoardScreen(dao, onNewOrder = { creatingOrder = true }, modifier = Modifier.weight(1f))
-                        }
+                    if (creatingOrder) {
+                        NewOrderScreen(dao, onClose = { creatingOrder = false; orderTableId = null },
+                            modifier = Modifier.weight(1f), initialTableId = orderTableId)
+                    } else when (screen) {
+                        Screen.FLOOR -> com.nasipadang.pos.ui.tables.FloorOrdersScreen(dao, Modifier.weight(1f), onNewOrder = {
+                            orderTableId = it; creatingOrder = true
+                        }, onPaperBoard = { screen = Screen.BOARD })
+                        Screen.BOARD -> OrderBoardScreen(dao, onNewOrder = {
+                            orderTableId = null; creatingOrder = true
+                        }, modifier = Modifier.weight(1f))
                         Screen.MENU -> MenuScreen(dao, Modifier.weight(1f))
-                        Screen.TABLES -> TablesScreen(dao, Modifier.weight(1f))
                         Screen.HISTORY -> HistoryScreen(dao, Modifier.weight(1f))
                         Screen.REPORTS -> if (exchanging) {
                             DataExchangeScreen(dao, onClose = { exchanging = false }, modifier = Modifier.weight(1f))

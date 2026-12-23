@@ -52,6 +52,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.nasipadang.pos.data.BoardPosition
+import com.nasipadang.pos.data.BoardOrder
+import com.nasipadang.pos.data.formatRinggit
+import com.nasipadang.pos.ui.orders.orderReference
 import com.nasipadang.pos.data.PosDao
 import com.nasipadang.pos.data.PosTableEntity
 import com.nasipadang.pos.data.TABLE_GAP_DP
@@ -111,12 +114,14 @@ private fun StatusLegend(color: Color, label: String) {
 }
 
 @Composable
-private fun TableFloorPlan(
+internal fun TableFloorPlan(
     dao: PosDao,
     tables: List<PosTableEntity>,
     onOpen: (String) -> Unit,
     onError: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    orders: List<BoardOrder> = emptyList(),
+    editable: Boolean = true
 ) {
     val horizontal = rememberScrollState()
     val vertical = rememberScrollState()
@@ -149,7 +154,8 @@ private fun TableFloorPlan(
                         key(table.id) {
                             TableTile(table, dao, width - TABLE_WIDTH_DP - TABLE_MARGIN_DP,
                                 height - TABLE_HEIGHT_DP - TABLE_MARGIN_DP, frontId == table.id,
-                                onFront = { frontId = table.id }, onOpen = { onOpen(table.id) }, onError = onError)
+                                onFront = { frontId = table.id }, onOpen = { onOpen(table.id) }, onError = onError,
+                                orders = orders.filter { it.order.tableId == table.id }, editable = editable)
                         }
                     }
                 }
@@ -165,7 +171,8 @@ private fun TableFloorPlan(
 @Composable
 private fun TableTile(
     table: PosTableEntity, dao: PosDao, maxX: Float, maxY: Float, front: Boolean,
-    onFront: () -> Unit, onOpen: () -> Unit, onError: (String) -> Unit
+    onFront: () -> Unit, onOpen: () -> Unit, onError: (String) -> Unit,
+    orders: List<BoardOrder>, editable: Boolean
 ) {
     val density = LocalDensity.current.density
     val scope = rememberCoroutineScope()
@@ -179,10 +186,10 @@ private fun TableTile(
         Modifier.absoluteOffset { IntOffset((position.x * density).roundToInt(), (position.y * density).roundToInt()) }
             .size(TABLE_WIDTH_DP.dp, TABLE_HEIGHT_DP.dp)
             .zIndex(if (dragging) 3f else if (front) 2f else 1f)
-            .background(if (table.occupied) Color(0xFFF5C5BF) else Color(0xFFC6E5C7), RoundedCornerShape(12.dp))
+            .background(if (table.occupied || orders.isNotEmpty()) Color(0xFFF5C5BF) else Color(0xFFC6E5C7), RoundedCornerShape(12.dp))
             .clickable(enabled = !saving) { onFront(); onOpen() }
-            .pointerInput(table.id, density, maxX, maxY, saving) {
-                if (!saving) detectDragGestures(
+            .pointerInput(table.id, density, maxX, maxY, saving, editable) {
+                if (!saving && editable) detectDragGestures(
                     onDragStart = { dragging = true; onFront() },
                     onDragCancel = { dragging = false; position = BoardPosition(table.positionX, table.positionY) },
                     onDragEnd = {
@@ -215,17 +222,24 @@ private fun TableTile(
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text("Table ${table.number}", style = MaterialTheme.typography.titleMedium, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, color = Color(0xFF30251F))
-            Text(table.name, style = MaterialTheme.typography.bodySmall, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, color = Color(0xFF30251F))
-            Text(if (table.occupied) "Occupied" else "Vacant", style = MaterialTheme.typography.titleSmall,
-                color = if (table.occupied) Color(0xFF8D211B) else Color(0xFF205C2B))
-            Text("Tap to manage", style = MaterialTheme.typography.labelSmall, color = Color(0xFF493B32))
+            if (orders.isNotEmpty()) {
+                Text(if (orders.size == 1) "Order ${orderReference(orders.first().order.id)}" else "${orders.size} open orders",
+                    style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(formatRinggit(orders.sumOf { it.order.totalSen }), style = MaterialTheme.typography.titleSmall)
+            } else {
+                Text(table.name, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, color = Color(0xFF30251F))
+                Text(if (table.occupied) "Occupied" else "Vacant", style = MaterialTheme.typography.titleSmall,
+                    color = if (table.occupied) Color(0xFF8D211B) else Color(0xFF205C2B))
+            }
+            Text(if (editable) "Drag to arrange" else orders.firstOrNull()?.lines?.firstOrNull()?.itemName ?: "Tap to open",
+                style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color(0xFF493B32))
         }
     }
 }
 
 @Composable
-private fun TableEditor(dao: PosDao, table: PosTableEntity?, onDismiss: () -> Unit) {
+internal fun TableEditor(dao: PosDao, table: PosTableEntity?, onDismiss: () -> Unit) {
     var number by rememberSaveable(table?.id) { mutableStateOf(table?.number.orEmpty()) }
     var name by rememberSaveable(table?.id) { mutableStateOf(table?.name.orEmpty()) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }

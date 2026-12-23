@@ -34,6 +34,11 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -51,6 +56,7 @@ import com.nasipadang.pos.data.FoodItemEntity
 import com.nasipadang.pos.data.PosDao
 import com.nasipadang.pos.data.formatRinggit
 import com.nasipadang.pos.data.parseRinggit
+import com.nasipadang.pos.data.foodSearchScore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -59,14 +65,18 @@ fun MenuScreen(dao: PosDao, modifier: Modifier = Modifier) {
     val categories by remember(dao) { dao.observeCategories() }.collectAsState(initial = emptyList())
     val foods by remember(dao) { dao.observeFoodItems() }.collectAsState(initial = emptyList())
     var selectedCategory by rememberSaveable { mutableStateOf<String?>(null) }
+    var search by rememberSaveable { mutableStateOf("") }
     var showCategoryEditor by remember { mutableStateOf(false) }
     var categoryToEdit by remember { mutableStateOf<CategoryEntity?>(null) }
     var showFoodEditor by remember { mutableStateOf(false) }
     var foodToEdit by remember { mutableStateOf<FoodItemEntity?>(null) }
     val scope = rememberCoroutineScope()
     val messages = remember { SnackbarHostState() }
-    val visibleFoods = if (selectedCategory == null) foods else foods.filter { it.categoryId == selectedCategory }
     val categoryNames = categories.associate { it.id to it.name }
+    val visibleFoods = foods.filter {
+        (selectedCategory == null || it.categoryId == selectedCategory) &&
+            foodSearchScore(it.name, categoryNames[it.categoryId].orEmpty(), search) != null
+    }
 
     Box(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -80,6 +90,14 @@ fun MenuScreen(dao: PosDao, modifier: Modifier = Modifier) {
                     showFoodEditor = true
                 }) { Text("Add food") }
             }
+            OutlinedTextField(value = search, onValueChange = {
+                search = it
+                if (it.isNotBlank()) selectedCategory = null
+            }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Find menu item") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = { if (search.isNotEmpty()) IconButton(onClick = { search = "" }) {
+                    Icon(Icons.Default.Close, contentDescription = "Clear search")
+                } })
             if (categories.isEmpty()) {
                 Text("Add a category first, then add food items to it.")
             } else {
@@ -104,7 +122,7 @@ fun MenuScreen(dao: PosDao, modifier: Modifier = Modifier) {
                 }
             }
             if (visibleFoods.isEmpty() && categories.isNotEmpty()) {
-                Text("No food items here yet.")
+                Text(if (search.isNotBlank()) "No matching food. Try another name." else "No food items here yet.")
             }
             LazyColumn(
                 modifier = Modifier.weight(1f),

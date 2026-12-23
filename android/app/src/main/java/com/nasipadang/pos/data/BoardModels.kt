@@ -1,0 +1,10 @@
+package com.nasipadang.pos.data
+
+import androidx.room.Embedded
+import androidx.room.Relation
+
+data class BoardOrder(
+    @Embedded val order: OrderEntity,
+    @Relation(parentColumn = "id", entityColumn = "orderId") val lines: List<OrderLineEntity>,
+    @Relation(parentColumn = "id", entityColumn = "orderId") val charges: List<OrderChargeEntity>
+)

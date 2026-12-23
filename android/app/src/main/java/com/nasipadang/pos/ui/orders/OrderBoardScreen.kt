@@ -5,15 +5,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -24,13 +24,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.nasipadang.pos.data.OrderEntity
 import com.nasipadang.pos.data.OrderKind
 import com.nasipadang.pos.data.PaymentMethod
 import com.nasipadang.pos.data.PosDao
+import com.nasipadang.pos.data.PosTableEntity
 import com.nasipadang.pos.data.formatRinggit
 import java.text.DateFormat
 import java.util.Date
@@ -38,40 +38,44 @@ import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private fun orderReference(id: String): String = id.take(8).uppercase(Locale.ROOT)
+internal fun orderReference(id: String): String = id.take(8).uppercase(Locale.ROOT)
 
 @Composable
 fun OrderBoardScreen(dao: PosDao, onNewOrder: () -> Unit, modifier: Modifier = Modifier) {
-    val orders by remember(dao) { dao.observeUnpaidOrders() }.collectAsState(initial = emptyList())
+    val orders by remember(dao) { dao.observeBoardOrders() }.collectAsState(initial = emptyList())
     val tables by remember(dao) { dao.observeTables() }.collectAsState(initial = emptyList())
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Button(onClick = onNewOrder, modifier = Modifier.fillMaxWidth()) { Text("New order") }
-        Text("Unpaid orders (${orders.size})", style = MaterialTheme.typography.titleLarge)
-        if (orders.isEmpty()) Text("No unpaid orders yet.")
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(orders, key = { it.id }) { order ->
-                val table = tables.find { it.id == order.tableId }
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Order ${orderReference(order.id)}", style = MaterialTheme.typography.titleMedium)
-                        Text(table?.let { "Table ${it.number} · ${it.name}" } ?: "No table")
-                        Text(if (order.kind == OrderKind.ITEMISED) "Itemised" else "Quick total")
-                        order.description?.let { Text(it) }
-                        Text(formatRinggit(order.totalSen), style = MaterialTheme.typography.titleLarge)
-                        TextButton(onClick = { selectedId = order.id }) { Text("View / record payment") }
-                    }
-                }
-            }
+    var movingId by rememberSaveable { mutableStateOf<String?>(null) }
+    val messages = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    androidx.compose.foundation.layout.Box(modifier) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onNewOrder, modifier = Modifier.fillMaxWidth()) { Text("New order") }
+            Text("Unpaid orders (${orders.size})", style = MaterialTheme.typography.titleLarge)
+            Text("Drag slips to arrange them. Swipe empty space to pan. Tap a slip for details.",
+                style = MaterialTheme.typography.bodySmall)
+            PaperBoard(
+                orders = orders, tables = tables, dao = dao,
+                onOpen = { selectedId = it },
+                onError = { message -> scope.launch { messages.showSnackbar(message) } },
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            )
         }
+        SnackbarHost(hostState = messages, modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
     }
-    orders.find { it.id == selectedId }?.let { order ->
-        OrderDetails(dao, order, onDismiss = { selectedId = null })
+    orders.find { it.order.id == selectedId }?.order?.let { order ->
+        OrderDetails(dao, order, onDismiss = { selectedId = null }, onMove = {
+            selectedId = null
+            movingId = order.id
+        })
+    }
+    orders.find { it.order.id == movingId }?.order?.let { order ->
+        MoveTableDialog(dao, order, tables, onDismiss = { movingId = null })
     }
 }
 
 @Composable
-private fun OrderDetails(dao: PosDao, order: OrderEntity, onDismiss: () -> Unit) {
+private fun OrderDetails(dao: PosDao, order: OrderEntity, onDismiss: () -> Unit, onMove: () -> Unit) {
     val lines by remember(dao, order.id) { dao.observeOrderLines(order.id) }.collectAsState(initial = emptyList())
     val charges by remember(dao, order.id) { dao.observeOrderCharges(order.id) }.collectAsState(initial = emptyList())
     var method by rememberSaveable { mutableStateOf(PaymentMethod.CASH) }
@@ -95,6 +99,7 @@ private fun OrderDetails(dao: PosDao, order: OrderEntity, onDismiss: () -> Unit)
                     order.description?.let { Text(it) }
                 }
                 Text("Total  ${formatRinggit(order.totalSen)}", style = MaterialTheme.typography.titleLarge)
+                OutlinedButton(enabled = !saving, onClick = onMove) { Text("Move to table") }
                 ChoiceField("Payment method", PaymentMethod.entries.map { it.name to it.label }, method.name) {
                     method = PaymentMethod.valueOf(it)
                 }
@@ -121,5 +126,69 @@ private fun OrderDetails(dao: PosDao, order: OrderEntity, onDismiss: () -> Unit)
             }) { Text(if (saving) "Recording…" else "Record payment") }
         },
         dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Close") } }
+    )
+}
+
+@Composable
+private fun MoveTableDialog(dao: PosDao, order: OrderEntity, tables: List<PosTableEntity>, onDismiss: () -> Unit) {
+    var selected by rememberSaveable(order.id) { mutableStateOf(order.tableId.orEmpty()) }
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var number by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text(if (adding) "Add table" else "Move order to table") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (adding) {
+                    OutlinedTextField(value = number, onValueChange = { number = it; error = null },
+                        label = { Text("Table number") }, singleLine = true)
+                    OutlinedTextField(value = name, onValueChange = { name = it },
+                        label = { Text("Name (optional)") }, singleLine = true)
+                } else {
+                    ChoiceField("Destination", listOf("" to "No table") + tables.map {
+                        it.id to "${it.number} · ${it.name}"
+                    }, selected) { selected = it; error = null }
+                    TextButton(onClick = { adding = true; error = null }) { Text("Add table") }
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            Button(enabled = !saving, onClick = {
+                saving = true
+                scope.launch {
+                    try {
+                        if (adding) {
+                            selected = dao.createTableForBoard(number, name)
+                            number = ""
+                            name = ""
+                            adding = false
+                        } else {
+                            dao.moveOrderToTable(order.id, selected.ifEmpty { null })
+                            onDismiss()
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: IllegalArgumentException) {
+                        error = e.message
+                    } catch (e: IllegalStateException) {
+                        error = e.message ?: "Could not move the order."
+                    } catch (e: Exception) {
+                        error = "Could not save. Please try again."
+                    } finally {
+                        saving = false
+                    }
+                }
+            }) { Text(if (adding) "Create table" else "Move order") }
+        },
+        dismissButton = {
+            TextButton(enabled = !saving, onClick = {
+                if (adding) { adding = false; error = null } else onDismiss()
+            }) { Text(if (adding) "Back" else "Cancel") }
+        }
     )
 }

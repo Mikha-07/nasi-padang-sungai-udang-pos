@@ -25,6 +25,62 @@ abstract class PosDao {
     @Query("SELECT * FROM orders WHERE status = 'UNPAID' ORDER BY createdAtMillis")
     abstract fun observeUnpaidOrders(): Flow<List<OrderEntity>>
 
+    @Transaction
+    @Query("SELECT * FROM orders WHERE status = 'UNPAID' ORDER BY createdAtMillis, id")
+    abstract fun observeBoardOrders(): Flow<List<BoardOrder>>
+
+    @Query("SELECT * FROM orders WHERE status = 'UNPAID' ORDER BY createdAtMillis, id")
+    protected abstract suspend fun unpaidOrders(): List<OrderEntity>
+
+    @Query("UPDATE orders SET paperX = :x, paperY = :y WHERE id = :id AND status = 'UNPAID'")
+    protected abstract suspend fun updatePosition(id: String, x: Float, y: Float): Int
+
+    @Query("UPDATE orders SET tableId = :tableId WHERE id = :id AND status = 'UNPAID'")
+    protected abstract suspend fun updateOrderTable(id: String, tableId: String?): Int
+
+    @Query("SELECT COUNT(*) FROM pos_tables WHERE number = :number COLLATE NOCASE")
+    protected abstract suspend fun tableNumberCount(number: String): Int
+
+    @Insert
+    protected abstract suspend fun insertTable(table: PosTableEntity)
+
+    @Transaction
+    open suspend fun placeNewBoardOrders(columns: Int) {
+        require(columns > 0)
+        val orders = unpaidOrders()
+        val occupied = orders.filter { it.paperX != 0f || it.paperY != 0f }
+            .map { BoardPosition(it.paperX, it.paperY) }.toMutableList()
+        for (order in orders.filter { it.paperX == 0f && it.paperY == 0f }) {
+            val position = findInitialPosition(occupied, columns)
+            check(updatePosition(order.id, position.x, position.y) == 1)
+            occupied.add(position)
+        }
+    }
+
+    open suspend fun saveBoardPosition(id: String, position: BoardPosition) {
+        require(position.x.isFinite() && position.y.isFinite() &&
+            position.x >= BOARD_MARGIN_DP && position.y >= BOARD_MARGIN_DP)
+        check(updatePosition(id, position.x, position.y) == 1) { "This order is no longer on the board." }
+    }
+
+    @Transaction
+    open suspend fun moveOrderToTable(id: String, tableId: String?) {
+        checkTable(tableId)
+        check(updateOrderTable(id, tableId) == 1) { "This order is no longer on the board." }
+    }
+
+    @Transaction
+    open suspend fun createTableForBoard(number: String, name: String): String {
+        val cleanNumber = number.trim()
+        val cleanName = name.trim().ifEmpty { "Table $cleanNumber" }
+        require(cleanNumber.isNotEmpty() && cleanNumber.length <= 20) { "Enter a table number of up to 20 characters." }
+        require(cleanName.length <= 80) { "Enter a table name of up to 80 characters." }
+        require(tableNumberCount(cleanNumber) == 0) { "This table number already exists." }
+        val table = PosTableEntity(number = cleanNumber, name = cleanName)
+        insertTable(table)
+        return table.id
+    }
+
     @Query("SELECT * FROM order_lines WHERE orderId = :orderId ORDER BY rowid")
     abstract fun observeOrderLines(orderId: String): Flow<List<OrderLineEntity>>
 

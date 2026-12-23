@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.nasipadang.pos.data.PosDatabase
+import com.nasipadang.pos.ui.menu.MenuScreen
 import com.nasipadang.pos.ui.theme.NasiPadangPOSTheme
 
 private enum class Screen(val label: String) {
@@ -45,9 +46,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PosHome(database: PosDatabase) {
     var screen by rememberSaveable { mutableStateOf(Screen.BOARD) }
-    val dao = database.readDao()
+    val dao = database.posDao()
     val orders by remember(dao) { dao.observeUnpaidOrders() }.collectAsState(initial = emptyList())
-    val items by remember(dao) { dao.observeFoodItems() }.collectAsState(initial = emptyList())
     val tables by remember(dao) { dao.observeTables() }.collectAsState(initial = emptyList())
 
     Scaffold(
@@ -72,7 +72,7 @@ private fun PosHome(database: PosDatabase) {
             Text(screen.label, style = MaterialTheme.typography.headlineLarge)
             when (screen) {
                 Screen.BOARD -> Text("Unpaid orders: ${orders.size}\nThe order board will appear here.")
-                Screen.MENU -> Text("Food items: ${items.size}\nMenu editing will be added next.")
+                Screen.MENU -> MenuScreen(dao, Modifier.weight(1f))
                 Screen.TABLES -> Text("Tables: ${tables.size}\nTable management will be added later.")
                 Screen.REPORTS -> Text("Sales reports will be added after payment recording.")
             }

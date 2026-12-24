@@ -101,13 +101,10 @@ Future<void> editFood(
                   maxLength: 80,
                   decoration: const InputDecoration(labelText: 'Food name'),
                 ),
-                TextFormField(
+                NumericKeypadField(
                   initialValue: price,
                   onChanged: (v) => price = v,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: const InputDecoration(labelText: 'Price (RM)'),
+                  label: 'Price (RM)',
                 ),
                 DropdownButtonFormField<String>(
                   initialValue: category,
@@ -358,12 +355,9 @@ Future<void> addExpense(BuildContext context, PosStore store) async {
                 ],
                 onChanged: (v) => category = v!,
               ),
-              TextField(
+              NumericKeypadField(
                 onChanged: (v) => amount = v,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: const InputDecoration(labelText: 'Amount (RM)'),
+                label: 'Amount (RM)',
               ),
               TextFormField(
                 initialValue: date,

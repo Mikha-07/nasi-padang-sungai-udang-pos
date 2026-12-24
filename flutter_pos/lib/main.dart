@@ -913,145 +913,359 @@ class _SettingsPageState extends State<SettingsPage> {
 class RobotBuddy extends StatefulWidget {
   final PosStore store;
   const RobotBuddy({super.key, required this.store});
+
   @override
   State<RobotBuddy> createState() => _RobotBuddyState();
 }
 
 class _RobotBuddyState extends State<RobotBuddy>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
+  late final AnimationController _idle;
+
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(
+    _idle = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1200),
+      duration: const Duration(milliseconds: 1800),
     );
-    final isTest = WidgetsBinding.instance.runtimeType.toString().contains(
-      'Test',
-    );
-    if (!isTest) _ctrl.repeat(reverse: true);
+    final isTest = WidgetsBinding.instance.runtimeType.toString().contains('Test');
+    if (!isTest) _idle.repeat(reverse: true);
   }
 
   @override
   void dispose() {
-    _ctrl.dispose();
+    _idle.dispose();
     super.dispose();
   }
 
-  Future<void> _openChat(BuildContext context) async {
-    final store = widget.store;
-    final questionCtrl = TextEditingController();
-    String answer = 'Hi! I am your POS helper. Ask me anything about the app or sales.';
-    bool busy = false;
+  Future<void> _openChat() async {
     await showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, set) => AlertDialog(
-          title: const Row(
-            children: [
-              Icon(Icons.smart_toy_outlined),
-              SizedBox(width: 8),
-              Text('POS helper robot'),
-            ],
-          ),
-          content: SizedBox(
-            width: 420,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(answer),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: questionCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Your question',
-                      hintText: 'e.g. how to close the day',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      FilledButton.icon(
-                        onPressed: busy
-                            ? null
-                            : () {
-                                final q = questionCtrl.text.trim();
-                                if (q.isEmpty) return;
-                                set(() {
-                                  busy = true;
-                                  answer =
-                                      'Local answer\n${answerQuestion(q, store.get('orders'), expenses: store.get('expenses'), cashMovements: store.get('cashMovements'), cashSessions: store.get('cashSessions'), foods: store.get('foods'))}';
-                                  busy = false;
-                                });
-                              },
-                        icon: const Icon(Icons.offline_bolt),
-                        label: const Text('Ask local'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: busy
-                            ? null
-                            : () async {
-                                final q = questionCtrl.text.trim();
-                                if (q.isEmpty) return;
-                                set(() => busy = true);
-                                try {
-                                  final res = await askSalesAi(
-                                    store,
-                                    q,
-                                    'DAY',
-                                    reportRange('DAY', 0),
-                                  );
-                                  set(() {
-                                    answer = res.isEmpty ? 'No answer.' : res;
-                                    busy = false;
-                                  });
-                                } catch (e) {
-                                  set(() {
-                                    answer = e.toString();
-                                    busy = false;
-                                  });
-                                }
-                              },
-                        icon: const Icon(Icons.cloud),
-                        label: Text(busy ? 'Thinking…' : 'Ask AI'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Close'),
-            ),
-          ],
-        ),
-      ),
+      barrierDismissible: true,
+      builder: (_) => _JposAssistantChat(store: widget.store),
     );
-    questionCtrl.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: _ctrl,
+      animation: _idle,
       builder: (context, child) {
-        final bob = 6 * (0.5 - (_ctrl.value - 0.5).abs());
+        final bob = 3.5 * (0.5 - (_idle.value - 0.5).abs());
         return Transform.translate(
           offset: Offset(0, -bob),
-          child: FloatingActionButton(
+          child: FloatingActionButton.extended(
             heroTag: 'robotBuddy',
-            onPressed: () => _openChat(context),
-            child: const Icon(Icons.smart_toy),
+            onPressed: _openChat,
+            icon: const Icon(Icons.smart_toy_rounded),
+            label: const Text('Ask Johan AI'),
           ),
         );
       },
+    );
+  }
+}
+
+class _JposAssistantChat extends StatefulWidget {
+  final PosStore store;
+  const _JposAssistantChat({required this.store});
+
+  @override
+  State<_JposAssistantChat> createState() => _JposAssistantChatState();
+}
+
+class _JposAssistantChatState extends State<_JposAssistantChat>
+    with SingleTickerProviderStateMixin {
+  final _input = TextEditingController();
+  final _scroll = ScrollController();
+  late final AnimationController _motion;
+  final List<Map<String, String>> _messages = [];
+  bool _thinking = false;
+  String _activity = 'Ready to help';
+
+  static const _suggestions = [
+    'How much did we earn today?',
+    'Which lauk sold the most?',
+    'How much cash should be in the drawer?',
+    'What should we improve?',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _motion = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    )..repeat(reverse: true);
+    _messages.add({
+      'role': 'assistant',
+      'text': 'Hi! I’m Johan, your POS assistant. I can explain your sales, check recorded figures and help you understand what is happening in the business.',
+    });
+  }
+
+  @override
+  void dispose() {
+    _input.dispose();
+    _scroll.dispose();
+    _motion.dispose();
+    super.dispose();
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) {
+        _scroll.animateTo(
+          _scroll.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  Future<void> _send([String? suggested]) async {
+    final question = (suggested ?? _input.text).trim();
+    if (question.isEmpty || _thinking) return;
+
+    setState(() {
+      _messages.add({'role': 'user', 'text': question});
+      _thinking = true;
+      _activity = 'Thinking about your question…';
+      _input.clear();
+    });
+    _scrollToBottom();
+
+    String response;
+    final store = widget.store;
+    final hasGemini = (store.setting('geminiApiKey') ?? '').trim().isNotEmpty;
+    try {
+      if (hasGemini) {
+        response = await askSalesAi(
+          store,
+          question,
+          'DAY',
+          reportRange('DAY', 0),
+        );
+        if (response.trim().isEmpty) {
+          response = 'I couldn’t form an answer from the available figures. Try asking about sales, orders, cash or food performance.';
+        }
+      } else {
+        response = answerQuestion(
+          question,
+          store.get('orders'),
+          expenses: store.get('expenses'),
+          cashMovements: store.get('cashMovements'),
+          cashSessions: store.get('cashSessions'),
+          foods: store.get('foods'),
+        );
+        response = '$response\n\nThis answer was calculated locally from your POS records. Add a Gemini key in Settings to enable AI-generated business explanations.';
+      }
+    } catch (_) {
+      response = answerQuestion(
+        question,
+        store.get('orders'),
+        expenses: store.get('expenses'),
+        cashMovements: store.get('cashMovements'),
+        cashSessions: store.get('cashSessions'),
+        foods: store.get('foods'),
+      );
+      response = '$response\n\nI couldn’t reach the AI service, so I used the offline sales helper instead.';
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _messages.add({'role': 'assistant', 'text': response});
+      _thinking = false;
+      _activity = 'Ready to help';
+    });
+    _scrollToBottom();
+  }
+
+  Widget _robot({double size = 48}) {
+    return Container(
+      width: size,
+      height: size,
+      padding: const EdgeInsets.all(7),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.primaryContainer,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Image.asset('assets/jpos_mark.png', fit: BoxFit.contain),
+    );
+  }
+
+  Widget _bubble(Map<String, String> message) {
+    final isUser = message['role'] == 'user';
+    final scheme = Theme.of(context).colorScheme;
+    return Align(
+      alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (!isUser) ...[_robot(size: 30), const SizedBox(width: 7)],
+            Flexible(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                decoration: BoxDecoration(
+                  color: isUser ? scheme.primaryContainer : scheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.only(
+                    topLeft: const Radius.circular(17),
+                    topRight: const Radius.circular(17),
+                    bottomLeft: Radius.circular(isUser ? 17 : 5),
+                    bottomRight: Radius.circular(isUser ? 5 : 17),
+                  ),
+                ),
+                child: SelectableText(
+                  message['text'] ?? '',
+                  style: TextStyle(color: scheme.onSurface),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Dialog(
+      insetPadding: const EdgeInsets.all(16),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: 620,
+        height: MediaQuery.sizeOf(context).height * 0.82,
+        child: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+              color: scheme.surfaceContainerLow,
+              child: Row(
+                children: [
+                  AnimatedBuilder(
+                    animation: _motion,
+                    builder: (_, child) {
+                      final bob = _thinking
+                          ? 4 * (0.5 - (_motion.value - 0.5).abs())
+                          : 2 * (0.5 - (_motion.value - 0.5).abs());
+                      return Transform.translate(
+                        offset: Offset(0, -bob),
+                        child: child,
+                      );
+                    },
+                    child: _robot(size: 54),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Johan AI', style: Theme.of(context).textTheme.titleLarge),
+                        Text(
+                          _thinking ? 'Thinking…' : _activity,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close chat',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                controller: _scroll,
+                padding: const EdgeInsets.all(16),
+                children: [
+                  for (final message in _messages) ...[
+                    _bubble(message),
+                    const SizedBox(height: 12),
+                  ],
+                  if (_thinking)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        children: [
+                          _robot(size: 30),
+                          const SizedBox(width: 8),
+                          const Text('Johan is thinking…'),
+                          const SizedBox(width: 8),
+                          const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (_messages.length == 1 && !_thinking) ...[
+                    const SizedBox(height: 8),
+                    Text('You can ask things like:', style: Theme.of(context).textTheme.labelLarge),
+                    const SizedBox(height: 8),
+                    for (final suggestion in _suggestions)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 7),
+                          child: ActionChip(
+                            avatar: const Icon(Icons.auto_awesome, size: 16),
+                            label: Text(suggestion),
+                            onPressed: () => _send(suggestion),
+                          ),
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _input,
+                      minLines: 1,
+                      maxLines: 4,
+                      maxLength: 500,
+                      onSubmitted: (_) => _send(),
+                      decoration: const InputDecoration(
+                        hintText: 'Message Johan AI…',
+                        counterText: '',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    tooltip: 'Send message',
+                    onPressed: _thinking ? null : _send,
+                    icon: const Icon(Icons.send_rounded),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Sales answers use records stored in this POS.',
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

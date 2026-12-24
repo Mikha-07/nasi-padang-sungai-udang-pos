@@ -3,6 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
+import 'src/web_fullscreen_stub.dart'
+    if (dart.library.js_interop) 'src/web_fullscreen_web.dart' as browser;
+
 import 'src/analytics.dart';
 import 'src/app_theme.dart';
 import 'src/cash_pages.dart';
@@ -278,6 +281,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               : AppBar(
                   title: brand(),
                   actions: [
+                    IconButton(
+                      tooltip: 'Toggle fullscreen',
+                      onPressed: browser.toggleFullscreen,
+                      icon: const Icon(Icons.fullscreen),
+                    ),
                     if (widget.store.hasAdminPin && adminUnlocked)
                       IconButton(
                         tooltip: 'Lock management screens',
@@ -415,6 +423,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                   ),
                               ],
                             ),
+                          ),
+                          IconButton(
+                            tooltip: 'Toggle fullscreen',
+                            onPressed: browser.toggleFullscreen,
+                            icon: const Icon(Icons.fullscreen),
                           ),
                           if (widget.store.hasAdminPin && adminUnlocked)
                             Padding(

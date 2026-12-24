@@ -55,7 +55,7 @@ class JposApp extends StatelessWidget {
 
 const destinations = [
   ('Dashboard', Icons.dashboard),
-  ('Sales', Icons.table_restaurant),
+  ('Cashier', Icons.table_restaurant),
   ('Food menu', Icons.restaurant_menu),
   ('Cash management', Icons.account_balance_wallet),
   ('Sales history', Icons.history),

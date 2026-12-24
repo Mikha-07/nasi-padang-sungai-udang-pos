@@ -38,16 +38,11 @@ Future<void> _editOpening(
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(
-              controller: TextEditingController(text: amount),
+            NumericKeypadField(
+              initialValue: amount,
               onChanged: (v) => amount = v,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: InputDecoration(
-                labelText: 'Opening cash (RM)',
-                errorText: error,
-              ),
+              label: 'Opening cash (RM)',
+              errorText: error,
             ),
           ],
         ),
@@ -95,16 +90,11 @@ Future<void> _enterCount(
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(
-              controller: TextEditingController(text: amount),
+            NumericKeypadField(
+              initialValue: amount,
               onChanged: (v) => amount = v,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: InputDecoration(
-                labelText: 'Actual counted cash (RM)',
-                errorText: error,
-              ),
+              label: 'Actual counted cash (RM)',
+              errorText: error,
             ),
             TextField(
               onChanged: (v) => note = v,
@@ -189,15 +179,10 @@ Future<void> _addCashMovement(
                   ],
                   onChanged: (v) => set(() => category = v!),
                 ),
-                TextField(
+                NumericKeypadField(
                   onChanged: (v) => amount = v,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: InputDecoration(
-                    labelText: 'Amount (RM)',
-                    errorText: error,
-                  ),
+                  label: 'Amount (RM)',
+                  errorText: error,
                 ),
                 TextFormField(
                   initialValue: entryDate,

@@ -371,30 +371,70 @@ class _NewOrderPageState extends State<NewOrderPage> {
             padding: EdgeInsets.all(16),
             child: Text('No matching food.'),
           ),
-        for (final f in visible)
-          Card(
-            child: ListTile(
-              onTap: () => changeQty(f['id'] as String, 1),
-              leading: FoodPhoto(encoded: f['photoBase64'] as String?),
-              title: Text(f['name'].toString()),
-              subtitle: Text(money(number(f['priceSen']))),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (quantities[f['id']] != null)
-                    Text(quantities[f['id']].toString()),
-                  IconButton(
-                    tooltip: 'Add food',
-                    onPressed: () => changeQty(f['id'] as String, 1),
-                    icon: Icon(
-                    Icons.add_circle,
-                    color: Theme.of(context).colorScheme.primary,
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final itemWidth = constraints.maxWidth < 480
+                ? constraints.maxWidth
+                : 220.0;
+            return Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final f in visible)
+                  SizedBox(
+                    width: itemWidth,
+                    child: Card(
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => changeQty(f['id'] as String, 1),
+                        child: Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Row(
+                            children: [
+                              FoodPhoto(encoded: f['photoBase64'] as String?),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      f['name'].toString(),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontWeight: FontWeight.w600),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      money(number(f['priceSen'])),
+                                      style: TextStyle(
+                                        color: Theme.of(context).colorScheme.primary,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    if ((quantities[f['id']] ?? 0) > 0)
+                                      Text(
+                                        'In order: ${quantities[f['id']]}',
+                                        style: Theme.of(context).textTheme.bodySmall,
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              IconButton.filledTonal(
+                                tooltip: 'Add ${f['name']}',
+                                onPressed: () => changeQty(f['id'] as String, 1),
+                                icon: const Icon(Icons.add),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+              ],
+            );
+          },
+        ),
       ],
     );
   }

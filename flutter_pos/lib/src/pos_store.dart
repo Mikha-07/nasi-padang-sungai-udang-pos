@@ -166,8 +166,13 @@ class PosStore extends ChangeNotifier {
   List<Json> get(String kind) => List.unmodifiable(_data[kind] ?? []);
   String? setting(String key) => _settings[key];
   Future<void> open() async {
+    // On web, sqflite_common_ffi_web treats the database path as a
+    // browser-storage name; getDatabasesPath() is for native platforms.
+    final databasePath = kIsWeb
+        ? 'jpos_flutter.db'
+        : p.join(await getDatabasesPath(), 'jpos_flutter.db');
     _db = await openDatabase(
-      p.join(await getDatabasesPath(), 'jpos_flutter.db'),
+      databasePath,
       version: 1,
       onCreate: (db, _) async {
         await db.execute(

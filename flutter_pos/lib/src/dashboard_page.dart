@@ -129,6 +129,15 @@ class DashboardPage extends StatelessWidget {
             label: const Text('Reports'),
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Text(
+            'Today so far. Total sales shows payments received before refunds; net sales subtracts refunds. Profit is not calculated on this screen.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
         Wrap(
           spacing: 10,
           runSpacing: 10,

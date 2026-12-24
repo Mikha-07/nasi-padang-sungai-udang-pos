@@ -982,6 +982,7 @@ class _SalesFloorState extends State<SalesFloor> {
               ),
             ],
           ),
+        ],
         if (editing || tables.isEmpty)
           Align(
             alignment: Alignment.centerLeft,

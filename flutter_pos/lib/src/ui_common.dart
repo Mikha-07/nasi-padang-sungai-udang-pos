@@ -39,6 +39,182 @@ Uint8List? photoBytes(String? encoded) {
   }
 }
 
+
+/// A text field that opens Johan POS's built-in numeric keypad instead of
+/// the device keyboard. Use for prices, quantities and monetary amounts.
+class NumericKeypadField extends StatefulWidget {
+  final String initialValue;
+  final ValueChanged<String> onChanged;
+  final String label;
+  final bool decimal;
+  final String? errorText;
+
+  const NumericKeypadField({
+    super.key,
+    this.initialValue = '',
+    required this.onChanged,
+    required this.label,
+    this.decimal = true,
+    this.errorText,
+  });
+
+  @override
+  State<NumericKeypadField> createState() => _NumericKeypadFieldState();
+}
+
+class _NumericKeypadFieldState extends State<NumericKeypadField> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialValue);
+  }
+
+  @override
+  void didUpdateWidget(covariant NumericKeypadField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialValue != widget.initialValue &&
+        _controller.text != widget.initialValue) {
+      _controller.text = widget.initialValue;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openKeypad() async {
+    final result = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        String value = _controller.text;
+        void update(StateSetter setSheet, String next) {
+          setSheet(() => value = next);
+        }
+
+        return StatefulBuilder(
+          builder: (ctx, setSheet) {
+            final keys = <String>[
+              '1', '2', '3',
+              '4', '5', '6',
+              '7', '8', '9',
+              if (widget.decimal) '.', '0', '⌫',
+            ];
+            return SafeArea(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  16, 4, 16, 16 + MediaQuery.viewInsetsOf(ctx).bottom,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(widget.label,
+                                  style: Theme.of(ctx).textTheme.labelLarge),
+                              const SizedBox(height: 4),
+                              Text(
+                                value.isEmpty ? '0' : value,
+                                style: Theme.of(ctx).textTheme.headlineMedium
+                                    ?.copyWith(fontWeight: FontWeight.bold),
+                              ),
+                            ],
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => update(setSheet, ''),
+                          child: const Text('Clear'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    GridView.count(
+                      crossAxisCount: 3,
+                      shrinkWrap: true,
+                      mainAxisSpacing: 8,
+                      crossAxisSpacing: 8,
+                      childAspectRatio: 2.0,
+                      physics: const NeverScrollableScrollPhysics(),
+                      children: [
+                        for (final key in keys)
+                          FilledButton.tonal(
+                            onPressed: () {
+                              if (key == '⌫') {
+                                if (value.isNotEmpty) {
+                                  update(setSheet,
+                                      value.substring(0, value.length - 1));
+                                }
+                              } else if (key == '.') {
+                                if (!value.contains('.')) {
+                                  update(setSheet, value.isEmpty ? '0.' : '$value.');
+                                }
+                              } else {
+                                update(setSheet, '$value$key');
+                              }
+                            },
+                            child: Text(key,
+                                style: Theme.of(ctx).textTheme.titleLarge),
+                          ),
+                      ],
+                    ),
+                    if (widget.decimal) ...[
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton(
+                          onPressed: () => update(setSheet, '${value}00'),
+                          child: const Text('00'),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: () => Navigator.pop(ctx, value),
+                        child: const Text('Done'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    if (result != null) {
+      _controller.text = result;
+      widget.onChanged(result);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: _controller,
+      readOnly: true,
+      showCursor: false,
+      onTap: _openKeypad,
+      decoration: InputDecoration(
+        labelText: widget.label,
+        errorText: widget.errorText,
+        suffixIcon: const Icon(Icons.dialpad),
+      ),
+    );
+  }
+}
+
 class FoodPhoto extends StatelessWidget {
   final String? encoded;
   final double size;

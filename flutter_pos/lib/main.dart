@@ -1041,11 +1041,20 @@ class _JposAssistantChatState extends State<_JposAssistantChat>
     final hasGemini = (store.setting('geminiApiKey') ?? '').trim().isNotEmpty;
     try {
       if (hasGemini) {
+        // Keep the current chat context, but exclude Johan's initial welcome
+        // and the newest question (which is sent separately with POS context).
+        final history = _messages
+            .skip(1)
+            .take(_messages.length - 2)
+            .toList()
+            .map((message) => Map<String, String>.from(message))
+            .toList();
         response = await askSalesAi(
           store,
           question,
           'DAY',
           reportRange('DAY', 0),
+          conversationHistory: history,
         );
         if (response.trim().isEmpty) {
           response = 'I couldn’t form an answer from the available figures. Try asking about sales, orders, cash or food performance.';

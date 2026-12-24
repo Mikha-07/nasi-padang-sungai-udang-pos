@@ -26,6 +26,15 @@ jobs:
         working-directory: flutter_pos
         run: flutter build ipa --no-codesign
 
+      - name: Package unsigned IPA
+        working-directory: flutter_pos
+        run: |
+          mkdir -p build/ios/ipa
+          rm -rf Payload
+          mkdir Payload
+          cp -r build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app Payload/
+          zip -r build/ios/ipa/jpos-unsigned.ipa Payload
+
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:

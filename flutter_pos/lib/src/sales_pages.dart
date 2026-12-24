@@ -119,7 +119,7 @@ class _PaymentDialogState extends State<_PaymentDialog> {
                       ),
                     ),
                     Text(
-                      '${money(received)} − ${money(total)} = ${money(change ?? 0)}',
+                      '${money(received ?? 0)} − ${money(total)} = ${money(change ?? 0)}',
                       style: theme.textTheme.bodyMedium,
                     ),
                   ],

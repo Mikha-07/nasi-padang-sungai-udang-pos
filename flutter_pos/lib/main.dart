@@ -958,7 +958,7 @@ class _RobotBuddyState extends State<RobotBuddy>
           child: FloatingActionButton.extended(
             heroTag: 'robotBuddy',
             onPressed: _openChat,
-            icon: const Icon(Icons.smart_toy_rounded),
+            icon: Image.asset('assets/jpos_ai_robot.png', width: 30, height: 30, fit: BoxFit.contain),
             label: const Text('Ask Johan AI'),
           ),
         );
@@ -1091,7 +1091,7 @@ class _JposAssistantChatState extends State<_JposAssistantChat>
         color: Theme.of(context).colorScheme.primaryContainer,
         borderRadius: BorderRadius.circular(16),
       ),
-      child: Image.asset('assets/jpos_mark.png', fit: BoxFit.contain),
+      child: Image.asset('assets/jpos_ai_robot.png', fit: BoxFit.contain),
     );
   }
 

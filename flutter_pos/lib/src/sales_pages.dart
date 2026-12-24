@@ -17,32 +17,159 @@ class _PaymentDialog extends StatefulWidget {
 
 class _PaymentDialogState extends State<_PaymentDialog> {
   String method = 'CASH';
-  final receivedController = TextEditingController();
+  int? receivedSen;
 
-  @override
-  void dispose() {
-    receivedController.dispose();
-    super.dispose();
+  void enterKey(String key) {
+    setState(() {
+      final current = (receivedSen ?? 0).toString();
+      if (key == '⌫') {
+        final next = current.length <= 1 ? '0' : current.substring(0, current.length - 1);
+        receivedSen = int.tryParse(next);
+      } else {
+        final next = key == '00' ? '${current}00' : '${current}$key';
+        // Keep the amount within a sensible range and avoid integer overflow.
+        if (next.length <= 9) receivedSen = int.tryParse(next);
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final total = widget.total;
-    final received = parseMoney(receivedController.text);
+    final received = receivedSen;
     final change = received == null ? null : received - total;
     final canPay = method != 'CASH' || (received != null && received >= total);
-    final receivedNow = received ?? 0;
-    final changeNow = change ?? 0;
     final quickAmounts = <int>{
-      total,
-      2000,
-      5000,
-      10000,
-      20000,
-      50000,
-      100000,
+      total, 1000, 2000, 5000, 10000, 20000, 50000, 100000,
     }.where((v) => v >= total).take(4).toList();
     final theme = Theme.of(context);
+
+    Widget cashSummary() => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Cash received', style: theme.textTheme.titleLarge),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            border: Border.all(
+              color: change != null && change >= 0
+                  ? context.jpos.available
+                  : theme.colorScheme.outline,
+              width: 1.5,
+            ),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              Text('RM ', style: theme.textTheme.titleLarge),
+              Expanded(
+                child: Text(
+                  received == null ? '0.00' : (received / 100).toStringAsFixed(2),
+                  textAlign: TextAlign.end,
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final amount in quickAmounts)
+              OutlinedButton(
+                onPressed: () => setState(() => receivedSen = amount),
+                child: Text(money(amount)),
+              ),
+            OutlinedButton(
+              onPressed: () => setState(() => receivedSen = null),
+              child: const Text('Clear'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: context.jpos.tintCard,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: context.jpos.tintBorder),
+          ),
+          child: change == null || change < 0
+              ? Text(
+                  change == null
+                      ? 'Enter the cash amount using the keypad.'
+                      : 'Still short by ${money(-change)}.',
+                  style: theme.textTheme.bodyLarge,
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('CHANGE TO RETURN', style: theme.textTheme.labelLarge),
+                    const SizedBox(height: 4),
+                    Text(
+                      money(change),
+                      style: theme.textTheme.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: context.jpos.cashIn,
+                      ),
+                    ),
+                    Text(
+                      '${money(received)} − ${money(total)} = ${money(change)}',
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ],
+                ),
+        ),
+      ],
+    );
+
+    Widget numericKeypad() => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('Numeric keypad', style: theme.textTheme.titleLarge),
+            TextButton(
+              onPressed: () => setState(() => receivedSen = null),
+              child: const Text('Clear'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        GridView.count(
+          crossAxisCount: 3,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 8,
+          crossAxisSpacing: 8,
+          childAspectRatio: 1.45,
+          children: [
+            for (final key in ['1','2','3','4','5','6','7','8','9','00','0','⌫'])
+              key == '⌫'
+                  ? OutlinedButton(
+                      onPressed: () => enterKey(key),
+                      child: const Icon(Icons.backspace_outlined, size: 25),
+                    )
+                  : FilledButton.tonal(
+                      onPressed: () => enterKey(key),
+                      style: FilledButton.styleFrom(
+                        textStyle: theme.textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      child: Text(key),
+                    ),
+          ],
+        ),
+      ],
+    );
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Take payment'),
@@ -55,165 +182,111 @@ class _PaymentDialogState extends State<_PaymentDialog> {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 900),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'AMOUNT DUE',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      letterSpacing: 1.5,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    money(total),
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.displayMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: theme.colorScheme.primary,
-                    ),
-                  ),
-                  const SizedBox(height: 28),
-                  Text('Payment method', style: theme.textTheme.titleLarge),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
+            constraints: const BoxConstraints(maxWidth: 1000),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= 680;
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      for (final m in paymentTypes)
-                        ChoiceChip(
-                          avatar: Icon(
-                            m == 'CASH' ? Icons.payments_outlined :
-                            m == 'QR' ? Icons.qr_code_2 :
-                            Icons.credit_card,
-                          ),
-                          label: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-                            child: Text(label(m)),
-                          ),
-                          selected: method == m,
-                          onSelected: (_) => setState(() => method = m),
+                      Text(
+                        'AMOUNT DUE',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          letterSpacing: 1.5,
+                          color: theme.colorScheme.onSurfaceVariant,
                         ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        money(total),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.displayMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: theme.colorScheme.primary,
+                        ),
+                      ),
+                      const SizedBox(height: 22),
+                      Text('Payment method', style: theme.textTheme.titleLarge),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        children: [
+                          for (final m in paymentTypes)
+                            ChoiceChip(
+                              avatar: Icon(
+                                m == 'CASH' ? Icons.payments_outlined :
+                                m == 'QR' ? Icons.qr_code_2 :
+                                Icons.credit_card,
+                              ),
+                              label: Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+                                child: Text(label(m)),
+                              ),
+                              selected: method == m,
+                              onSelected: (_) => setState(() => method = m),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      if (method == 'CASH')
+                        if (wide)
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(flex: 3, child: cashSummary()),
+                              const SizedBox(width: 20),
+                              Expanded(flex: 2, child: numericKeypad()),
+                            ],
+                          )
+                        else ...[
+                          cashSummary(),
+                          const SizedBox(height: 18),
+                          numericKeypad(),
+                        ]
+                      else
+                        Container(
+                          padding: const EdgeInsets.all(18),
+                          decoration: BoxDecoration(
+                            color: context.jpos.tintCard,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Text(
+                            'Confirm that the customer has completed the ${label(method)} payment before continuing.',
+                            style: theme.textTheme.bodyLarge,
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      const SizedBox(height: 24),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(60),
+                          textStyle: theme.textTheme.titleLarge,
+                        ),
+                        onPressed: canPay
+                            ? () => Navigator.pop(context, {
+                                'method': method,
+                                'amountReceivedSen': method == 'CASH' ? received : null,
+                              })
+                            : null,
+                        icon: const Icon(Icons.check_circle_outline),
+                        label: const Text('Confirm payment'),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(52),
+                        ),
+                        onPressed: () => Navigator.pop(context),
+                        child: Text(widget.cancelLabel),
+                      ),
                     ],
                   ),
-                  if (method == 'CASH') ...[
-                    const SizedBox(height: 28),
-                    Text('Cash received', style: theme.textTheme.titleLarge),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: receivedController,
-                      autofocus: true,
-                      onChanged: (_) => setState(() {}),
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      style: theme.textTheme.headlineMedium,
-                      decoration: InputDecoration(
-                        prefixText: 'RM ',
-                        hintText: '0.00',
-                        border: const OutlineInputBorder(),
-                        errorText: receivedController.text.trim().isNotEmpty &&
-                            (received == null || received < total)
-                            ? 'Enter at least ${money(total)}.'
-                            : null,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [
-                        for (final amount in quickAmounts)
-                          OutlinedButton(
-                            onPressed: () {
-                              final text = (amount / 100).toStringAsFixed(2);
-                              receivedController.text = text;
-                              receivedController.selection =
-                                  TextSelection.collapsed(offset: text.length);
-                              setState(() {});
-                            },
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              child: Text(money(amount)),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-                    Container(
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: context.jpos.tintCard,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: context.jpos.tintBorder),
-                      ),
-                      child: change == null || change < 0
-                          ? Text(
-                              'Change will be calculated when enough cash is entered.',
-                              style: theme.textTheme.bodyLarge,
-                            )
-                          : Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Text('CHANGE TO RETURN', style: theme.textTheme.labelLarge),
-                                const SizedBox(height: 4),
-                                Text(
-                                  money(change),
-                                  style: theme.textTheme.headlineMedium?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                    color: context.jpos.cashIn,
-                                  ),
-                                ),
-                                Text(
-                                  '${money(receivedNow)} − ${money(total)} = ${money(changeNow)}',
-                                  style: theme.textTheme.bodyMedium,
-                                ),
-                              ],
-                            ),
-                    ),
-                  ] else ...[
-                    const SizedBox(height: 24),
-                    Container(
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: context.jpos.tintCard,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Text(
-                        'Confirm that the customer has completed the ${label(method)} payment before continuing.',
-                        style: theme.textTheme.bodyLarge,
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 28),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(60),
-                      textStyle: theme.textTheme.titleLarge,
-                    ),
-                    onPressed: canPay
-                        ? () => Navigator.pop(context, {
-                            'method': method,
-                            'amountReceivedSen': method == 'CASH' ? received : null,
-                          })
-                        : null,
-                    icon: const Icon(Icons.check_circle_outline),
-                    label: const Text('Confirm payment'),
-                  ),
-                  const SizedBox(height: 10),
-                  OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(52),
-                    ),
-                    onPressed: () => Navigator.pop(context),
-                    child: Text(widget.cancelLabel),
-                  ),
-                ],
-              ),
+                );
+              },
             ),
           ),
         ),

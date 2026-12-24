@@ -48,6 +48,7 @@ class NumericKeypadField extends StatefulWidget {
   final String label;
   final bool decimal;
   final String? errorText;
+  final bool obscureText;
 
   const NumericKeypadField({
     super.key,
@@ -56,6 +57,7 @@ class NumericKeypadField extends StatefulWidget {
     required this.label,
     this.decimal = true,
     this.errorText,
+    this.obscureText = false,
   });
 
   @override
@@ -123,7 +125,9 @@ class _NumericKeypadFieldState extends State<NumericKeypadField> {
                                   style: Theme.of(ctx).textTheme.labelLarge),
                               const SizedBox(height: 4),
                               Text(
-                                value.isEmpty ? '0' : value,
+                                widget.obscureText
+                                    ? '•' * value.length
+                                    : value.isEmpty ? '0' : value,
                                 style: Theme.of(ctx).textTheme.headlineMedium
                                     ?.copyWith(fontWeight: FontWeight.bold),
                               ),
@@ -205,6 +209,7 @@ class _NumericKeypadFieldState extends State<NumericKeypadField> {
       controller: _controller,
       readOnly: true,
       showCursor: false,
+      obscureText: widget.obscureText,
       onTap: _openKeypad,
       decoration: InputDecoration(
         labelText: widget.label,

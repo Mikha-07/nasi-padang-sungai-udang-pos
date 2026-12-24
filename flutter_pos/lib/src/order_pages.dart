@@ -81,15 +81,10 @@ class _NewOrderPageState extends State<NewOrderPage> {
                   maxLength: 80,
                   decoration: const InputDecoration(labelText: 'Charge name'),
                 ),
-                TextField(
+                NumericKeypadField(
                   onChanged: (v) => amount = v,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: InputDecoration(
-                    labelText: 'Amount (RM)',
-                    errorText: error,
-                  ),
+                  label: 'Amount (RM)',
+                  errorText: error,
                 ),
               ],
             ),
@@ -264,10 +259,9 @@ class _NewOrderPageState extends State<NewOrderPage> {
           onSelectionChanged: (v) => setState(() => quick = v.first),
         ),
         if (quick) ...[
-          TextField(
+          NumericKeypadField(
             onChanged: (v) => setState(() => quickAmount = v),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: 'Total (RM)'),
+            label: 'Total (RM)',
           ),
           TextField(
             onChanged: (v) => description = v,
@@ -486,10 +480,9 @@ class _NewOrderPageState extends State<NewOrderPage> {
           icon: const Icon(Icons.add),
           label: const Text('Extra charge'),
         ),
-        TextField(
+        NumericKeypadField(
           onChanged: (v) => setState(() => discount = v),
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(labelText: 'Discount (RM)'),
+          label: 'Discount (RM)',
         ),
       ],
       const Divider(),

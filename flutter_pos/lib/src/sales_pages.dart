@@ -793,6 +793,34 @@ class SalesFloor extends StatefulWidget {
 
 const _tableWidth = 176.0, _tableHeight = 144.0;
 
+class _TableStatusLegend extends StatelessWidget {
+  final Color color;
+  final String label;
+  final int count;
+  const _TableStatusLegend({
+    required this.color,
+    required this.label,
+    required this.count,
+  });
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: 12,
+        height: 12,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(3),
+        ),
+      ),
+      const SizedBox(width: 5),
+      Text('$label ($count)', style: Theme.of(context).textTheme.bodySmall),
+    ],
+  );
+}
+
 class _SalesFloorState extends State<SalesFloor> {
   double zoom = 1;
   bool editing = false;
@@ -905,7 +933,31 @@ class _SalesFloorState extends State<SalesFloor> {
             ),
           ],
         ),
-        if (!editing)
+        if (!editing) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Wrap(
+              spacing: 14,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _TableStatusLegend(
+                  color: context.jpos.occupied,
+                  label: 'Occupied',
+                  count: tables.where((t) => isTableOccupied(t, widget.store.get('orders'))).length,
+                ),
+                _TableStatusLegend(
+                  color: context.jpos.available,
+                  label: 'Available',
+                  count: tables.where((t) => !isTableOccupied(t, widget.store.get('orders'))).length,
+                ),
+                Text(
+                  '${open.length} unpaid orders',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
           Row(
             children: [
               const Text('Zoom'),

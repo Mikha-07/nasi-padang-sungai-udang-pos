@@ -12,13 +12,9 @@ class ExchangePage extends StatefulWidget {
 }
 
 class _ExchangePageState extends State<ExchangePage> {
-  late final TextEditingController endpoint = TextEditingController(
-    text: widget.store.setting('endpoint') ?? '',
-  );
   bool busy = false;
   @override
   void dispose() {
-    endpoint.dispose();
     super.dispose();
   }
 
@@ -45,9 +41,7 @@ class _ExchangePageState extends State<ExchangePage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(catalog ? 'Import catalog?' : 'Import snapshot?'),
-        content: const Text(
-          'Records are matched by ID. Existing records with the same ID may be updated. Export a copy first if you need to keep it.',
-        ),
+        content: const Text('Records with the same ID may be updated.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -66,15 +60,36 @@ class _ExchangePageState extends State<ExchangePage> {
     }
   }
 
+  Future<void> resetHistory() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset system history?'),
+        content: const Text(
+          'This clears all orders, expenses, cash movements, cash sessions, archived periods and the audit log. Menu, tables and settings are kept.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Clear all history'),
+          ),
+        ],
+      ),
+    );
+    if (yes == true) {
+      await run(() => widget.store.resetHistory(), 'System history cleared.');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final conflict = (widget.store.setting('conflict') ?? '').isNotEmpty;
     return ListView(
       children: [
-        const Heading(
-          'Data exchange',
-          'Move records between the old Android app, this app and the dashboard.',
-        ),
+        const Heading('Data exchange', ''),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -82,9 +97,7 @@ class _ExchangePageState extends State<ExchangePage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text('Files', style: Theme.of(context).textTheme.titleLarge),
-                const Text(
-                  'Export a snapshot before transferring devices. Import merges records by ID.',
-                ),
+                const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
                   children: [
@@ -127,69 +140,18 @@ class _ExchangePageState extends State<ExchangePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  'Service sync',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const Text(
-                  'Enter the HTTPS address of the running dashboard service. Sync runs when the app opens or resumes and every 15 minutes while it is open.',
-                ),
-                TextField(
-                  controller: endpoint,
-                  decoration: const InputDecoration(
-                    labelText: 'Service address',
-                    hintText: 'https://…',
-                  ),
-                ),
+                Text('Reset', style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: 8),
-                FilledButton.icon(
-                  onPressed: busy
-                      ? null
-                      : () => run(
-                          () => syncData(widget.store, endpoint.text),
-                          'Sync finished.',
-                        ),
-                  icon: const Icon(Icons.sync),
-                  label: const Text('Sync now'),
+                const Text('Clear all orders, expenses, cash movements and audit log.'),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: busy ? null : resetHistory,
+                    icon: const Icon(Icons.delete_forever),
+                    label: const Text('Reset system history'),
+                  ),
                 ),
-                if (conflict) ...[
-                  const Text(
-                    'The menu changed on both devices. Choose which version to keep.',
-                  ),
-                  Wrap(
-                    children: [
-                      TextButton(
-                        onPressed: busy
-                            ? null
-                            : () => run(
-                                () => resolveCatalog(widget.store, true),
-                                'Service menu selected.',
-                              ),
-                        child: const Text('Use service menu'),
-                      ),
-                      TextButton(
-                        onPressed: busy
-                            ? null
-                            : () => run(
-                                () => resolveCatalog(widget.store, false),
-                                'Local menu selected. Sync again to send it.',
-                              ),
-                        child: const Text('Keep this menu'),
-                      ),
-                    ],
-                  ),
-                ],
-                if (widget.store.setting('revision')?.isNotEmpty == true)
-                  Text(
-                    'Last catalog revision: ${widget.store.setting('revision')}',
-                  ),
-                if (int.tryParse(widget.store.setting('lastSync') ?? '')
-                    case final time?)
-                  Text('Last sync: ${dayString(restaurantTime(time))}'),
-                if ((widget.store.setting('outbox') ?? '').isNotEmpty)
-                  const Text(
-                    'A pending copy will be retried on the next sync.',
-                  ),
               ],
             ),
           ),

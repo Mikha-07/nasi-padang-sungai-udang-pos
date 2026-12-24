@@ -33,6 +33,8 @@ button.primary{background:#b83c16;color:#fff;border-color:#b83c16}
 .food-row{padding:.65rem 0;border-top:1px solid #eadfd4;flex-wrap:nowrap}
 .food-row>span:not(.food-placeholder){flex:1;font-weight:600}
 [hidden]{display:none!important}
+.chart{width:100%;height:auto;display:block;background:#fffdf9;border-radius:.6rem}
+.slip{border:1px solid #ead9c5;background:#fff7ea;border-radius:.6rem;padding:.7rem;margin:.5rem 0;display:grid;gap:.2rem;justify-items:start}
 .history-paid{background:#e0f1e3;border-left:5px solid #39834a}
 .history-refunded{background:#ffe1d8;border-left:5px solid #b83c16}
 .history-cancelled{background:#e6e8ec;border-left:5px solid #68727e}

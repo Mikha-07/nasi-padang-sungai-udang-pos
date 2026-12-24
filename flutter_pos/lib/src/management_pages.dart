@@ -243,7 +243,7 @@ class _MenuPageState extends State<MenuPage> {
       children: [
         Heading(
           'Food menu',
-          'Manage categories, prices and photos.',
+          '',
           action: FilledButton.icon(
             onPressed: cats.isEmpty
                 ? null
@@ -308,7 +308,7 @@ class _MenuPageState extends State<MenuPage> {
               ? const EmptyMessage(
                   Icons.restaurant_menu,
                   'No food found',
-                  'Add a category and food, or change your search.',
+                  'Add food or change your search.',
                 )
               : ListView(
                   children: [
@@ -369,7 +369,8 @@ Future<void> addExpense(BuildContext context, PosStore store) async {
                 initialValue: date,
                 onChanged: (v) => date = v,
                 decoration: const InputDecoration(
-                  labelText: 'Date (YYYY-MM-DD)',
+                  labelText: 'Date',
+                  hintText: 'YYYY-MM-DD',
                 ),
               ),
               TextField(

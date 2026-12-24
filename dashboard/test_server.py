@@ -118,15 +118,61 @@ class WorkspaceTests(unittest.TestCase):
 
     def test_ai_advice_requires_configuration_and_uses_summary(self):
         body = {"question": "What should we focus on?", "period": "DAY", "dateRange": "2026-12-23",
-                "grossSen": 1000, "refundSen": 0, "netSen": 1000, "payments": 1,
-                "byChannel": {"Takeaway": 1000}, "byMethod": {"Cash": 1000}, "topFoods": {"Ayam": 1}}
+                "grossSen": 1850, "refundSen": 0, "netSen": 1850, "payments": 1,
+                "byChannel": {"Takeaway": 1850}, "byMethod": {"Cash": 1850}, "topFoods": {"Ayam": 1},
+                "discountSen": 50, "cashSalesSen": 1850, "nonCashSalesSen": 0,
+                "previousNetSen": 1200, "expensesSen": 400, "byExpense": {"Stock / ingredients": 400},
+                "lowFoods": {"Sayur": 1}, "peakHour": "12:00",
+                "cash": {"opening": 20000, "expected": 21850, "counted": 21800, "discrepancy": -50}}
         with patch.dict("os.environ", {"OPENAI_API_KEY": "", "OPENAI_MODEL": ""}):
             self.assertEqual(self.client.post("/api/sales-advice", json=body).status_code, 503)
         with patch.dict("os.environ", {"OPENAI_API_KEY": "test", "OPENAI_MODEL": "test-model"}), \
-                patch("server.generate_sales_advice", return_value="Review takeaway sales.") as generate:
+                patch("server.generate_sales_advice", return_value="What I noticed: ...") as generate:
             response = self.client.post("/api/sales-advice", json=body)
-            self.assertEqual(response.json()["answer"], "Review takeaway sales.")
-            self.assertEqual(generate.call_args.args[0].grossSen, 1000)
+            self.assertEqual(response.json()["answer"], "What I noticed: ...")
+            sent = generate.call_args.args[0]
+            self.assertEqual(sent.grossSen, 1850)
+            self.assertEqual(sent.previousNetSen, 1200)
+            self.assertEqual(sent.cash["discrepancy"], -50)
+
+    def test_new_cash_records_sync_merge_and_get_backed_up(self):
+        data = snapshot()
+        data["cashMovements"] = [{"id": "m1", "direction": "OUT", "category": "PURCHASE",
+                                  "amountSen": 300, "date": "2026-12-23", "note": "", "voided": False,
+                                  "updatedAtMillis": 10}]
+        data["cashSessions"] = [{"id": "2026-12-23", "openingCashSen": 20000, "updatedAtMillis": 10}]
+        data["auditLog"] = [{"id": "a1", "action": "CASH_OPENING", "detail": "Opening",
+                             "actor": "Staff", "atMillis": 10}]
+        body = {"eventId": "cash-1", "deviceId": "tablet-1", "baseCatalogRevision": None,
+                "catalogChanged": True, "snapshot": data}
+        first = self.client.post("/api/tablet-sync", json=body)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first.json()["cashMovements"][0]["id"], "m1")
+        newer = snapshot()
+        newer["cashMovements"] = [{**data["cashMovements"][0], "voided": True, "updatedAtMillis": 20}]
+        newer["cashSessions"] = [{**data["cashSessions"][0], "countedCashSen": 19700, "updatedAtMillis": 20}]
+        second = self.client.post("/api/tablet-sync", json={**body, "eventId": "cash-2",
+            "catalogChanged": False, "snapshot": newer}).json()
+        self.assertTrue(second["cashMovements"][0]["voided"])
+        self.assertEqual(second["cashSessions"][0]["countedCashSen"], 19700)
+        self.assertEqual(second["auditLog"][0]["id"], "a1")
+        saved = self.client.get("/api/workspace").json()["data"]
+        self.assertTrue(saved["cashMovements"][0]["voided"])
+        backups = list((Path(self.temp.name) / "backups").glob("workspace-*.json"))
+        self.assertTrue(backups)
+
+    def test_service_token_protects_api_when_configured(self):
+        with patch.dict("os.environ", {"POS_API_TOKEN": "secret-token"}):
+            self.assertEqual(self.client.get("/api/workspace").status_code, 401)
+            ok = self.client.get("/api/workspace", headers={"Authorization": "Bearer secret-token"})
+            self.assertEqual(ok.status_code, 200)
+            self.assertEqual(self.client.get("/api/health").status_code, 200)
+
+    def test_health_reports_openai_status(self):
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "", "OPENAI_MODEL": ""}):
+            self.assertEqual(self.client.get("/api/health").json()["ai"], "not configured")
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "test", "OPENAI_MODEL": "test-model"}):
+            self.assertEqual(self.client.get("/api/health").json()["ai"], "configured")
 
 
 if __name__ == "__main__":

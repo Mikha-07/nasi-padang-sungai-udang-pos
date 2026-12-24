@@ -2,8 +2,186 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'app_theme.dart';
+import 'exchange.dart';
 import 'pos_store.dart';
 import 'ui_common.dart';
+
+class _PaymentDialog extends StatefulWidget {
+  final int total;
+  final String cancelLabel;
+  const _PaymentDialog({required this.total, this.cancelLabel = 'Back'});
+  @override
+  State<_PaymentDialog> createState() => _PaymentDialogState();
+}
+
+class _PaymentDialogState extends State<_PaymentDialog> {
+  String method = 'CASH';
+  final receivedController = TextEditingController();
+
+  @override
+  void dispose() {
+    receivedController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final total = widget.total;
+    final received = parseMoney(receivedController.text);
+    final change = received == null ? null : received - total;
+    final canPay = method != 'CASH' || (received != null && received >= total);
+    final receivedNow = received ?? 0;
+    final changeNow = change ?? 0;
+    final quickAmounts = <int>{
+      total,
+      2000,
+      5000,
+      10000,
+      20000,
+      50000,
+      100000,
+    }.where((v) => v >= total).take(4).toList();
+    return AlertDialog(
+      title: const Text('Payment'),
+      content: SizedBox(
+        width: 360,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Order total', textAlign: TextAlign.center),
+              Text(
+                money(total),
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: method,
+                decoration: const InputDecoration(labelText: 'Payment method'),
+                items: [
+                  for (final m in paymentTypes)
+                    DropdownMenuItem(value: m, child: Text(label(m))),
+                ],
+                onChanged: (v) => setState(() => method = v!),
+              ),
+              if (method == 'CASH') ...[
+                const SizedBox(height: 8),
+                TextField(
+                  controller: receivedController,
+                  onChanged: (_) => setState(() {}),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: 'Cash received (RM)',
+                    errorText:
+                        receivedController.text.trim().isNotEmpty &&
+                            (received == null || received < total)
+                        ? 'Enter at least ${money(total)}.'
+                        : null,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final amount in quickAmounts)
+                      ActionChip(
+                        label: Text(money(amount)),
+                        onPressed: () {
+                          final text = (amount / 100).toStringAsFixed(2);
+                          receivedController.text = text;
+                          receivedController.selection =
+                              TextSelection.collapsed(offset: text.length);
+                          setState(() {});
+                        },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: context.jpos.tintCard,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: context.jpos.tintBorder),
+                  ),
+                  child: change == null || change < 0
+                      ? Text(
+                          'Enter cash received.',
+                          style: TextStyle(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
+                          ),
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'Change to return: ${money(change)}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: context.jpos.cashIn,
+                              ),
+                            ),
+                            Text(
+                              'Calculation: ${money(receivedNow)} − ${money(total)} = ${money(changeNow)}',
+                            ),
+                          ],
+                        ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(widget.cancelLabel),
+        ),
+        FilledButton(
+          onPressed: canPay
+              ? () => Navigator.pop(context, {
+                  'method': method,
+                  'amountReceivedSen': method == 'CASH' ? received : null,
+                })
+              : null,
+          child: const Text('Confirm payment'),
+        ),
+      ],
+    );
+  }
+}
+
+Future<bool> takePayment(
+  BuildContext context,
+  PosStore store,
+  Json order, {
+  String cancelLabel = 'Back',
+}) async {
+  final total = number(order['totalSen']);
+  final choice = await showDialog<Json>(
+    context: context,
+    builder: (_) => _PaymentDialog(total: total, cancelLabel: cancelLabel),
+  );
+  if (choice == null || !context.mounted) return false;
+  var paid = false;
+  await attempt(context, () async {
+    await store.recordPayment(
+      order['id'] as String,
+      choice['method'] as String,
+      amountReceivedSen: choice['amountReceivedSen'] as int?,
+    );
+    paid = true;
+  });
+  return paid;
+}
 
 Future<void> orderDetails(
   BuildContext context,
@@ -14,7 +192,7 @@ Future<void> orderDetails(
   final action = await showDialog<String>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: Text('Order ${ref(order)}'),
+      title: Text('Order ${orderNo(order)}'),
       content: SizedBox(
         width: 340,
         child: SingleChildScrollView(
@@ -36,8 +214,23 @@ Future<void> orderDetails(
                 ),
               for (final c in rows(order['charges']))
                 Text('${c['description']} · ${money(number(c['amountSen']))}'),
+              if (number(order['discountSen']) > 0)
+                Text('Discount · -${money(number(order['discountSen']))}'),
               if (order['description'] != null)
                 Text(order['description'].toString()),
+              if (order['payment'] is Map) ...[
+                Text(
+                  'Paid by ${label((order['payment'] as Map)['method'] as String?)}',
+                ),
+                if ((order['payment'] as Map)['method'] == 'CASH')
+                  Text(
+                    'Calculation: ${money(number((order['payment'] as Map)['amountReceivedSen'] ?? (order['payment'] as Map)['amountSen']))} − ${money(number(order['totalSen']))} = ${money(number((order['payment'] as Map)['changeSen']))}',
+                    style: TextStyle(
+                      color: context.jpos.cashIn,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+              ],
               if (order['statusReason'] != null)
                 Text('Reason: ${order['statusReason']}'),
               const SizedBox(height: 12),
@@ -71,11 +264,18 @@ Future<void> orderDetails(
             label: const Text('Record payment'),
           ),
         ],
-        if (order['status'] == 'PAID')
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, 'refund'),
-            child: const Text('Record refund'),
+        if (order['status'] == 'PAID' || order['status'] == 'REFUNDED') ...[
+          TextButton.icon(
+            onPressed: () => Navigator.pop(ctx, 'print'),
+            icon: const Icon(Icons.print),
+            label: const Text('Print slip'),
           ),
+          if (order['status'] == 'PAID')
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'refund'),
+              child: const Text('Record refund'),
+            ),
+        ],
       ],
     ),
   );
@@ -103,58 +303,12 @@ Future<void> orderDetails(
       );
     });
   }
+  if (action == 'print' && context.mounted) {
+    await attempt(context, () => printOrderSlip(order));
+    return;
+  }
   if (action == 'pay' && context.mounted) {
-    String method = 'CASH';
-    final choice = await showDialog<String>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, set) => AlertDialog(
-          title: const Text('Record payment'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                money(number(order['totalSen'])),
-                style: Theme.of(ctx).textTheme.headlineSmall,
-              ),
-              DropdownButtonFormField<String>(
-                initialValue: method,
-                decoration: const InputDecoration(labelText: 'Payment method'),
-                items: [
-                  for (final m in paymentTypes)
-                    DropdownMenuItem(value: m, child: Text(label(m))),
-                ],
-                onChanged: (v) => set(() => method = v!),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Back'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, method),
-              child: const Text('Confirm payment'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (choice != null && context.mounted) {
-      await attempt(context, () async {
-        final now = nowMs();
-        await store.patchOrder(order['id'] as String, 'UNPAID', {
-          'status': 'PAID',
-          'statusChangedAtMillis': now,
-          'payment': {
-            'amountSen': order['totalSen'],
-            'method': choice,
-            'paidAtMillis': now,
-          },
-        });
-      });
-    }
+    await takePayment(context, store, order);
   }
 }
 
@@ -289,7 +443,7 @@ class _SlipBoardState extends State<SlipBoard> {
       children: [
         Heading(
           'Order slips',
-          '${orders.length} unpaid orders · Tap a slip for details. Drag its top edge to arrange.',
+          '${orders.length} open ${orders.length == 1 ? 'order' : 'orders'}',
           action: FilledButton.icon(
             onPressed: () => widget.newOrder(),
             icon: const Icon(Icons.add),
@@ -301,7 +455,7 @@ class _SlipBoardState extends State<SlipBoard> {
               ? EmptyMessage(
                   Icons.receipt_long,
                   'No open orders',
-                  'Create an order to place the first slip.',
+                  'Create an order to start.',
                   action: FilledButton.icon(
                     onPressed: () => widget.newOrder(),
                     icon: const Icon(Icons.add),
@@ -346,7 +500,7 @@ class _SlipBoardState extends State<SlipBoard> {
                     return ClipRRect(
                       borderRadius: BorderRadius.circular(16),
                       child: ColoredBox(
-                        color: const Color(0xffdfc79e),
+                        color: context.jpos.slipBoard,
                         child: SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
                           child: SingleChildScrollView(
@@ -362,7 +516,7 @@ class _SlipBoardState extends State<SlipBoard> {
                                       width: w,
                                       height: h,
                                       child: Card(
-                                        color: paper,
+                                        color: context.jpos.slipPaper,
                                         clipBehavior: Clip.antiAlias,
                                         child: Column(
                                           children: [
@@ -408,7 +562,7 @@ class _SlipBoardState extends State<SlipBoard> {
                                                 }
                                               },
                                               child: Container(
-                                                color: const Color(0xfff5e5c9),
+                                                color: context.jpos.slipHeader,
                                                 padding: const EdgeInsets.all(
                                                   12,
                                                 ),
@@ -420,7 +574,10 @@ class _SlipBoardState extends State<SlipBoard> {
                                                     ),
                                                     Expanded(
                                                       child: Text(
-                                                        'Order ${ref(o)}',
+                                                        'Order ${orderNo(o)}',
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
                                                         style: const TextStyle(
                                                           fontWeight:
                                                               FontWeight.bold,
@@ -449,8 +606,13 @@ class _SlipBoardState extends State<SlipBoard> {
                                                     children: [
                                                       Text(
                                                         saleLabel(o),
-                                                        style: const TextStyle(
-                                                          color: brandTeal,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: TextStyle(
+                                                          color: Theme.of(
+                                                            ctx,
+                                                          ).colorScheme.primary,
                                                           fontWeight:
                                                               FontWeight.bold,
                                                         ),
@@ -634,6 +796,7 @@ const _tableWidth = 176.0, _tableHeight = 144.0;
 class _SalesFloorState extends State<SalesFloor> {
   double zoom = 1;
   bool editing = false;
+  bool showSlips = false;
   final dragging = <String, Offset>{};
   List<Json> get open =>
       widget.store.get('orders').where((o) => o['status'] == 'UNPAID').toList();
@@ -642,26 +805,35 @@ class _SalesFloorState extends State<SalesFloor> {
       await editTable(context, widget.store, table);
       return;
     }
+    final allOrders = widget.store.get('orders');
     final orders = open.where((o) => o['tableId'] == table['id']).toList();
-    if (orders.isEmpty) {
+    final occupied = isTableOccupied(table, allOrders);
+    if (!occupied && orders.isEmpty) {
       widget.newOrder(table: table['id'] as String, channel: 'DINE_IN');
       return;
     }
-    final selected = await showDialog<Json>(
+    final action = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Table ${table['number']}'),
         content: SizedBox(
-          width: 320,
+          width: 340,
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Text(
+                occupied ? 'Customer seated' : 'Available',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
               for (final o in orders)
                 ListTile(
-                  title: Text('Order ${ref(o)}'),
-                  subtitle: Text(money(number(o['totalSen']))),
+                  title: Text('Order ${orderNo(o)}'),
+                  subtitle: Text(
+                    '${saleLabel(o)} · ${money(number(o['totalSen']))}',
+                  ),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.pop(ctx, o),
+                  onTap: () => Navigator.pop(ctx, 'open:${o['id']}'),
                 ),
             ],
           ),
@@ -671,18 +843,41 @@ class _SalesFloorState extends State<SalesFloor> {
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Close'),
           ),
+          if (occupied)
+            TextButton(
+              onPressed: orders.isEmpty
+                  ? () => Navigator.pop(ctx, 'free')
+                  : null,
+              child: const Text('Customer left (free table)'),
+            ),
           FilledButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              widget.newOrder(table: table['id'] as String, channel: 'DINE_IN');
-            },
+            onPressed: () => Navigator.pop(ctx, 'new'),
             child: const Text('New order'),
           ),
         ],
       ),
     );
-    if (selected != null && mounted) {
-      await orderDetails(context, widget.store, selected);
+    if (action == null || !mounted) return;
+    if (action == 'free') {
+      await attempt(
+        context,
+        () => widget.store.freeTable(table['id'] as String),
+      );
+      return;
+    }
+    if (action == 'new') {
+      widget.newOrder(table: table['id'] as String, channel: 'DINE_IN');
+      return;
+    }
+    if (action.startsWith('open:')) {
+      final id = action.substring(5);
+      final selected = widget.store
+          .get('orders')
+          .where((o) => o['id'] == id)
+          .firstOrNull;
+      if (selected != null && mounted) {
+        await orderDetails(context, widget.store, selected);
+      }
     }
   }
 
@@ -749,7 +944,7 @@ class _SalesFloorState extends State<SalesFloor> {
               ? const EmptyMessage(
                   Icons.table_restaurant,
                   'No tables yet',
-                  'Add a table to start dine-in orders.',
+                  'Add a table to start.',
                 )
               : LayoutBuilder(
                   builder: (ctx, box) {
@@ -786,7 +981,7 @@ class _SalesFloorState extends State<SalesFloor> {
                     return ClipRRect(
                       borderRadius: BorderRadius.circular(16),
                       child: ColoredBox(
-                        color: const Color(0xffe9ddc8),
+                        color: context.jpos.board,
                         child: SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
                           child: SingleChildScrollView(
@@ -833,6 +1028,7 @@ class _SalesFloorState extends State<SalesFloor> {
   ) {
     final id = t['id'] as String,
         orders = open.where((o) => o['tableId'] == id).toList();
+    final occupied = isTableOccupied(t, widget.store.get('orders'));
     return GestureDetector(
       onPanUpdate: !editing
           ? null
@@ -865,9 +1061,7 @@ class _SalesFloorState extends State<SalesFloor> {
               }
             },
       child: Material(
-        color: orders.isEmpty
-            ? const Color(0xffc6e5c7)
-            : const Color(0xfff5c5bf),
+        color: occupied ? context.jpos.occupied : context.jpos.available,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
@@ -894,10 +1088,12 @@ class _SalesFloorState extends State<SalesFloor> {
                       ),
                     ),
                     Text(
-                      orders.isEmpty
+                      !occupied
                           ? 'Available'
                           : orders.length == 1
-                          ? 'Occupied · ${ref(orders.first)}'
+                          ? 'Occupied · ${orderNo(orders.first)}'
+                          : orders.isEmpty
+                          ? 'Customer seated'
                           : '${orders.length} open orders',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -951,7 +1147,6 @@ class _SalesFloorState extends State<SalesFloor> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text('Counter', style: Theme.of(context).textTheme.titleLarge),
-          const Text('Takeaway and delivery'),
           const SizedBox(height: 8),
           FilledButton.icon(
             onPressed: () => widget.newOrder(channel: 'TAKEAWAY'),
@@ -970,7 +1165,7 @@ class _SalesFloorState extends State<SalesFloor> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(saleLabel(o)),
-              subtitle: Text('${ref(o)} · ${money(number(o['totalSen']))}'),
+              subtitle: Text('${orderNo(o)} · ${money(number(o['totalSen']))}'),
               onTap: () => orderDetails(context, widget.store, o),
             ),
         ],
@@ -978,35 +1173,59 @@ class _SalesFloorState extends State<SalesFloor> {
     ),
   );
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      const Heading('Sales', 'Tap a table to start or view an order.'),
-      Expanded(
-        child: LayoutBuilder(
-          builder: (ctx, box) {
-            if (box.maxWidth >= 700) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: floor()),
-                  const SizedBox(width: 12),
-                  SizedBox(
-                    width: 250,
-                    child: SingleChildScrollView(child: counter()),
-                  ),
-                ],
-              );
-            }
-            return ListView(
-              children: [
-                SizedBox(height: 430, child: floor()),
-                counter(),
-              ],
-            );
-          },
+  Widget build(BuildContext context) {
+    final slipCount = widget.store
+        .get('orders')
+        .where((o) => o['status'] == 'UNPAID')
+        .length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Heading('Sales', ''),
+        Wrap(
+          spacing: 8,
+          children: [
+            ChoiceChip(
+              label: const Text('Tables'),
+              selected: !showSlips,
+              onSelected: (_) => setState(() => showSlips = false),
+            ),
+            ChoiceChip(
+              label: Text('Order slips ($slipCount)'),
+              selected: showSlips,
+              onSelected: (_) => setState(() => showSlips = true),
+            ),
+          ],
         ),
-      ),
-    ],
-  );
+        const SizedBox(height: 8),
+        Expanded(
+          child: showSlips
+              ? SlipBoard(widget.store, newOrder: widget.newOrder)
+              : LayoutBuilder(
+                  builder: (ctx, box) {
+                    if (box.maxWidth >= 700) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: floor()),
+                          const SizedBox(width: 12),
+                          SizedBox(
+                            width: 250,
+                            child: SingleChildScrollView(child: counter()),
+                          ),
+                        ],
+                      );
+                    }
+                    return ListView(
+                      children: [
+                        SizedBox(height: 430, child: floor()),
+                        counter(),
+                      ],
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
 }

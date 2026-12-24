@@ -18,7 +18,9 @@ async function main() {
   const db = path.join(__dirname, ".venv", "browser-" + randomUUID() + ".db");
   const python = process.env.POS_PYTHON || path.join(__dirname, ".venv", "Scripts", "python.exe");
   const server = spawn(python, ["-m", "uvicorn", "server:app", "--host", "127.0.0.1", "--port", String(port)],
-    { cwd: __dirname, windowsHide: true, env: { ...process.env, DATABASE_URL: "sqlite:///" + db.replaceAll("\\", "/") }, stdio: "ignore" });
+    { cwd: __dirname, windowsHide: true,
+      env: { ...process.env, OPENAI_API_KEY: "", OPENAI_MODEL: "",
+        DATABASE_URL: "sqlite:///" + db.replaceAll("\\", "/") }, stdio: "ignore" });
   const url = "http://127.0.0.1:" + port;
   let browser;
   try {
@@ -36,24 +38,51 @@ async function main() {
     await page.evaluate(() => { window.print = () => { window.printRequested = true; }; });
     await page.getByRole("button", { name: "Print report" }).click();
     assert.equal(await page.evaluate(() => window.printRequested), true);
+    const now = Date.now();
+    const paidOrder = {
+      id: "order-cash-1", orderNo: "DIN-20261223-001", channel: "DINE_IN", status: "PAID",
+      totalSen: 1700, discountSen: 0, createdAtMillis: now, updatedAtMillis: now,
+      statusChangedAtMillis: now,
+      lines: [{ foodItemId: "f", itemName: "Ayam", quantity: 1, unitPriceSen: 1700 }],
+      payment: { amountSen: 1700, method: "CASH", paidAtMillis: now,
+        amountReceivedSen: 2000, changeSen: 300 },
+    };
     await page.locator("#import").setInputFiles({
       name: "snapshot.json", mimeType: "application/json",
       buffer: Buffer.from(JSON.stringify({ format: "nasipadang-snapshot", version: 1,
-        exportedAtMillis: Date.now(), categories: [{ id: "c", name: "Lauk" }],
+        exportedAtMillis: now, categories: [{ id: "c", name: "Lauk" }],
         foods: [{ id: "f", categoryId: "c", name: "Ayam", priceSen: 600, enabled: true }],
-        tables: [], orders: [] }))
+        tables: [], orders: [paidOrder] }))
     });
-    await page.getByRole("button", { name: "Money out", exact: true }).click();
+    // Sales graph with labelled axes is visible without any toggle.
+    await page.getByRole("heading", { name: "Sales graph", exact: true }).waitFor();
+    assert.ok(await page.locator("svg.chart").count() >= 2, "Expected sales and cash flow graphs");
+    // Sales order slips show the cash calculation on the overview.
+    await page.getByRole("heading", { name: "Sales order slips", exact: true }).waitFor();
+    await page.getByText("Cash received RM20.00 − Total RM17.00 = Change RM3.00", { exact: true }).first().waitFor();
+    // Cash Out section (no "Money out" wording).
+    await page.getByRole("button", { name: "Cash Out", exact: true }).click();
     await page.getByRole("button", { name: "Add expense" }).click();
     await page.getByLabel("Amount (RM)").fill("12.50");
     await page.getByLabel("Note (optional)").fill("Chicken");
     await page.getByRole("button", { name: "Save expense" }).click();
     await page.getByText("Chicken", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Overview", exact: true }).click();
-    await page.getByLabel("Include Money out").check();
-    await page.getByText("Net sales less recorded expenses", { exact: false }).waitFor();
-    await page.getByLabel("Show sales graph").check();
-    await page.getByText("Gross sales by hour", { exact: true }).waitFor();
+    await page.getByLabel("Include Cash Out entries in net view").check();
+    await page.getByText("Net sales less recorded Cash Out", { exact: false }).waitFor();
+    // History shows the order number and the cash calculation in the slip.
+    await page.getByRole("button", { name: "History", exact: true }).click();
+    await page.getByText("Order DIN-20261223-001", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Details", exact: true }).click();
+    await page.locator("#dialog").getByText("Cash received RM20.00", { exact: true }).waitFor();
+    await page.locator("#dialog").getByText("Cash received RM20.00 − Total RM17.00 = Change RM3.00", { exact: true }).waitFor();
+    await page.locator("#dialog").getByRole("button", { name: "Close" }).click();
+    // Assistant shows the OpenAI status and a clear setup message when OpenAI is not configured.
+    await page.getByRole("button", { name: "Assistant", exact: true }).click();
+    await page.getByText("OpenAI is not set up on the service yet", { exact: false }).waitFor();
+    await page.getByLabel("Your question").fill("What should we improve?");
+    await page.getByRole("button", { name: "Ask OpenAI" }).click();
+    await page.getByText("Set OPENAI_API_KEY", { exact: false }).first().waitFor();
     await page.getByRole("button", { name: "Menu", exact: true }).click();
     await page.getByRole("button", { name: "Edit", exact: true }).click();
     await page.getByLabel("Price (RM)").fill("7.00");
@@ -73,6 +102,8 @@ async function main() {
     assert.equal(data.data.foods[0].priceSen, 700);
     assert.ok(data.data.foods[0].photoBase64);
     assert.equal(data.data.expenses[0].amountSen, 1250);
+    const health = await (await fetch(url + "/api/health")).json();
+    assert.equal(health.ai, "not configured");
     await page.evaluate(() => navigator.serviceWorker.ready);
     await context.setOffline(true);
     await page.reload();

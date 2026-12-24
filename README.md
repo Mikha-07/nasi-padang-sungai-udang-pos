@@ -1,42 +1,43 @@
-# Nasi Padang Sungai Udang POS
+# Nasi Padang Sungai Udang POS (Johan POS)
 
 An offline-first restaurant POS with a local management dashboard.
 
 ## Flutter for iPad and Android
 
-The shared app is in [flutter_pos](flutter_pos/README.md). It supports order slips, the sales floor, menu photos, reports, expenses, data exchange and optional AI sales advice. The original Android app remains available below.
+The main shared app is in [flutter_pos](flutter_pos/README.md). It supports:
+
+- order slips with automatic type-based numbers (`DIN`, `TAK`, `QCK`, `EVT`) and a daily sequence plus date
+- table occupancy that is separate from payment: red means the customer is still seated, green means the customer has left
+- itemised and quick-total orders, discounts, custom charges, event sales and moving orders
+- cash payment with cash received, automatic change and a check against short payment
+- Cash management: opening cash, Cash In, Cash Out, expected cash, counted cash and discrepancy, with cash sales never double counted
+- Sales reports with explained figures, previous-period comparisons, custom dates, real X-Y sales and cash flow graphs, and product performance with share
+- local sales answers and optional AI business advice using real POS totals
+- admin PIN, audit log, sales period reset that archives instead of deleting, and service token support
+- orders, menu photos, reports, expenses, data exchange and optional AI sales advice
 
 An iPad build requires a Mac with Xcode and Apple signing. Export a snapshot from the original Android app before switching devices.
 
-## Android
+## Android (original app)
+
+The original Kotlin Android app remains in `android` for existing users and data export. It does not include the newer Flutter features (order numbers, cash change calculation, separate table occupancy, Cash management, new reports, PIN, audit log or period reset). Use the Flutter app for new features.
 
 Open `android` in Android Studio and run the app on a tablet. The debug APK is built at `android/app/build/outputs/apk/debug/app-debug.apk`.
 
-- **Order slips** opens first and shows unpaid orders as movable slips. Tap a slip to view it, change its table or order type, cancel it, or record payment.
-- **Sales** shows the table layout. Tap an available table to start a dine-in order, or an occupied table to view its orders. A table becomes available when all its orders are paid or cancelled. Use the minus and plus buttons to zoom, and Edit layout to arrange tables.
-- **Counter** appears beside the tables on wide screens and below them on narrow screens. Start takeaway or delivery orders here. Delivery orders can be marked GrabFood, ShopeeFood or another named platform.
-- **Food menu** manages categories, foods, prices and availability. Add, change or remove a food photo when editing an item.
-- **Sales history** shows paid, cancelled and refunded transactions. Green means paid, coral means refunded and grey means cancelled.
-- **Sales reports** shows daily, weekly and monthly sales, order and payment breakdowns, and food totals. Show sales graph and Include Money out are optional. These selections also apply to the printed report.
-- **Money out** records stock, rent, wages, utilities and other spending. Void an entry to retain its record while removing it from reports. The report subtracts only recorded expenses when enabled.
-- **Sales help** answers supported sales questions using the local records.
+- **Order slips** opens first and shows unpaid orders as movable slips.
+- **Sales** shows the table layout and counter. A table is occupied while it has an unpaid order.
+- **Food menu** manages categories, foods, prices, availability and photos.
+- **Sales history** shows paid, cancelled and refunded transactions.
+- **Sales reports** shows daily, weekly and monthly sales and optional bar-style graph data.
+- **Money out** records spending; voiding keeps the record but removes it from reports.
+- **Sales help** answers supported sales questions using local records.
 
-Existing orders with a table are classified as dine-in when the database updates. Older orders without a table are classified as takeaway when their delivery type was not recorded. Existing delivery orders without a platform remain in the Other category.
-
-To cancel an unpaid order, tap its slip or open it from Sales, choose Cancel order and enter a reason. For a paid order, open Sales history, view its details and choose Record refund.
-
-In the order picker, search by food or category, browse category chips, or use Popular for frequently ordered foods. Tap a food card or its plus button to add it, then review the total before saving.
-
-To print sales, open Reports, select the period and date, then tap Print report. The Android print dialog also offers Save as PDF. The dashboard has a Print report button on Sales overview.
-
-The tablet stores its data locally and continues taking orders without an internet connection. Export a snapshot from Reports → Data exchange to keep a separate copy.
-
-J-POS uses the supplied logo throughout the tablet and dashboard. Food photos appear in the order picker and travel with menu exports and snapshots. Existing foods can remain photo-free.
+The tablet stores its data locally and continues taking orders without an internet connection. Export a snapshot from Reports → Data exchange to keep a separate copy. Data exchange uses the same snapshot format as the Flutter app; newer cash and audit records are optional.
 
 ## Dashboard
 
-See [dashboard setup and data exchange](dashboard/README.md). The local dashboard supports menu editing, reports, history, sales questions and offline browser access.
+See [dashboard setup and data exchange](dashboard/README.md). The local dashboard supports menu editing, reports, history, sales questions and offline browser access. It also supports an optional service token (`POS_API_TOKEN`), automatic JSON backups (newest 30), and a PostgreSQL database through `DATABASE_URL` (for example Neon). No cloud database or public HTTPS service is provisioned here.
 
 ## Verification and release status
 
-See [testing notes](TESTING.md) for completed checks and remaining device tests. The cloud service and authenticated dashboard have not been provisioned. Automatic exchange requires a reachable service and has not been verified end to end on a physical tablet. The included service is for local development.
+See [testing notes](TESTING.md). Flutter analysis and tests and dashboard server tests pass. Real iPad/Android device tests, printing, photo/file exchange, a deployed HTTPS service, Neon setup and live OpenAI calls are not verified yet. The included dashboard service is for local development unless it is protected with a token and served over HTTPS.

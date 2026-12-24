@@ -3,9 +3,9 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
-const brandOrange = Color(0xffb83c16);
+const brandOrange = Color(0xffbf5b24);
 const brandTeal = Color(0xff176a70);
-const paper = Color(0xfffff8ef);
+const paper = Color(0xffffffff);
 
 void notice(BuildContext context, String message) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
@@ -46,15 +46,16 @@ class FoodPhoto extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bytes = photoBytes(encoded);
+    final scheme = Theme.of(context).colorScheme;
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: SizedBox(
         width: size,
         height: size,
         child: bytes == null
-            ? const ColoredBox(
-                color: Color(0xffd9efeb),
-                child: Icon(Icons.restaurant, color: brandTeal),
+            ? ColoredBox(
+                color: scheme.primaryContainer,
+                child: Icon(Icons.restaurant, color: scheme.primary),
               )
             : Image.memory(
                 bytes,
@@ -71,29 +72,51 @@ class Heading extends StatelessWidget {
   final Widget? action;
   const Heading(this.title, this.subtitle, {super.key, this.action});
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Row(
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final block = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: Theme.of(context).textTheme.headlineSmall
-                    ?.copyWith(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 4),
-              Text(subtitle, style: Theme.of(context).textTheme.bodyMedium),
-            ],
+        Text(
+          title,
+          style: theme.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.bold,
           ),
         ),
-        ?action,
+        if (subtitle.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            subtitle,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
       ],
-    ),
-  );
+    );
+    if (action == null) return Padding(padding: const EdgeInsets.only(bottom: 10), child: block);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          if (box.maxWidth < 540) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [block, const SizedBox(height: 8), action!],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: block),
+              const SizedBox(width: 12),
+              Flexible(child: action!),
+            ],
+          );
+        },
+      ),
+    );
+  }
 }
 
 class EmptyMessage extends StatelessWidget {
@@ -108,26 +131,35 @@ class EmptyMessage extends StatelessWidget {
     this.action,
   });
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 48, color: brandTeal),
-          const SizedBox(height: 12),
-          Text(
-            title,
-            style: Theme.of(context).textTheme.titleLarge,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 6),
-          Text(subtitle, textAlign: TextAlign.center),
-          if (action != null) ...[const SizedBox(height: 16), action!],
-        ],
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 44, color: scheme.primary),
+            const SizedBox(height: 10),
+            Text(
+              title,
+              style: Theme.of(context).textTheme.titleLarge,
+              textAlign: TextAlign.center,
+            ),
+            if (subtitle.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
+            ],
+            if (action != null) ...[const SizedBox(height: 14), action!],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 Future<String?> reasonDialog(

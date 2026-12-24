@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'pos_store.dart';
+import 'sales_pages.dart';
 import 'ui_common.dart';
 
 class NewOrderPage extends StatefulWidget {
@@ -21,6 +22,7 @@ class _NewOrderPageState extends State<NewOrderPage> {
   late String channel = widget.tableId == null ? widget.channel : 'DINE_IN';
   String? tableId, partner, category;
   String search = '', other = '', description = '', quickAmount = '';
+  String discount = '';
   bool quick = false, saving = false, popular = false;
   final quantities = <String, int>{};
   final charges = <Json>[];
@@ -33,13 +35,22 @@ class _NewOrderPageState extends State<NewOrderPage> {
 
   List<Json> get foods =>
       store.get('foods').where((f) => f['enabled'] != false).toList();
+  int get linesTotal => foods.fold<int>(
+    0,
+    (sum, f) => sum + number(f['priceSen']) * (quantities[f['id']] ?? 0),
+  );
+  int get chargesTotal =>
+      charges.fold<int>(0, (sum, c) => sum + number(c['amountSen']));
+  int get discountSen {
+    if (quick || discount.trim().isEmpty) return 0;
+    return parseMoney(discount) ?? -1;
+  }
   int get total {
     if (quick) return parseMoney(quickAmount) ?? 0;
-    return foods.fold<int>(
-          0,
-          (sum, f) => sum + number(f['priceSen']) * (quantities[f['id']] ?? 0),
-        ) +
-        charges.fold<int>(0, (sum, c) => sum + number(c['amountSen']));
+    final d = discountSen;
+    if (d < 0) return 0;
+    final value = linesTotal + chargesTotal - d;
+    return value < 0 ? 0 : value;
   }
 
   void changeQty(String id, int delta) {
@@ -114,10 +125,16 @@ class _NewOrderPageState extends State<NewOrderPage> {
     if (channel == 'DINE_IN' && tableId == null) error = 'Select a table.';
     if (channel == 'DELIVERY' &&
         (partner == null || (partner == 'OTHER' && other.trim().isEmpty))) {
-      error = 'Choose a delivery platform and enter its name if needed.';
+      error = 'Choose a delivery platform.';
     }
     if (total <= 0 || total > 99999999 || (!quick && quantities.isEmpty)) {
-      error = 'Enter a valid order total and select food.';
+      error = 'Choose food and a valid total.';
+    }
+    if (!quick && discount.trim().isNotEmpty && discountSen < 0) {
+      error = 'Enter a valid discount, such as 2.00.';
+    }
+    if (!quick && discountSen > linesTotal + chargesTotal) {
+      error = 'Discount is more than the order amount.';
     }
     if (error != null) {
       notice(context, error);
@@ -138,8 +155,9 @@ class _NewOrderPageState extends State<NewOrderPage> {
           ];
     try {
       final now = nowMs();
+      final orderId = newId();
       await store.createOrder({
-        'id': newId(),
+        'id': orderId,
         'tableId': channel == 'DINE_IN' ? tableId : null,
         'kind': quick ? 'QUICK_TOTAL' : 'ITEMISED',
         'status': 'UNPAID',
@@ -152,6 +170,7 @@ class _NewOrderPageState extends State<NewOrderPage> {
             ? description.trim()
             : null,
         'totalSen': total,
+        'discountSen': quick ? 0 : discountSen,
         'createdAtMillis': now,
         'updatedAtMillis': now,
         'paperX': 0,
@@ -160,6 +179,13 @@ class _NewOrderPageState extends State<NewOrderPage> {
         'charges': quick ? [] : charges,
         'payment': null,
       });
+      if (!mounted) return;
+      await takePayment(
+        context,
+        store,
+        {'id': orderId, 'totalSen': total},
+        cancelLabel: 'Pay later',
+      );
       if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
@@ -343,7 +369,7 @@ class _NewOrderPageState extends State<NewOrderPage> {
         if (visible.isEmpty)
           const Padding(
             padding: EdgeInsets.all(16),
-            child: Text('No matching food. Add items in Food menu.'),
+            child: Text('No matching food.'),
           ),
         for (final f in visible)
           Card(
@@ -360,7 +386,10 @@ class _NewOrderPageState extends State<NewOrderPage> {
                   IconButton(
                     tooltip: 'Add food',
                     onPressed: () => changeQty(f['id'] as String, 1),
-                    icon: const Icon(Icons.add_circle, color: brandTeal),
+                    icon: Icon(
+                    Icons.add_circle,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
                   ),
                 ],
               ),
@@ -378,7 +407,7 @@ class _NewOrderPageState extends State<NewOrderPage> {
         style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
       ),
       if (!quick) ...[
-        if (quantities.isEmpty) const Text('Tap a food to add it.'),
+        if (quantities.isEmpty) const Text('Tap food to add.'),
         for (final f in foods)
           if (quantities.containsKey(f['id']))
             Row(
@@ -417,6 +446,11 @@ class _NewOrderPageState extends State<NewOrderPage> {
           icon: const Icon(Icons.add),
           label: const Text('Extra charge'),
         ),
+        TextField(
+          onChanged: (v) => setState(() => discount = v),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(labelText: 'Discount (RM)'),
+        ),
       ],
       const Divider(),
       Text(
@@ -426,8 +460,8 @@ class _NewOrderPageState extends State<NewOrderPage> {
       const SizedBox(height: 8),
       FilledButton.icon(
         onPressed: saving ? null : save,
-        icon: const Icon(Icons.receipt_long),
-        label: Text(saving ? 'Saving…' : 'Create order'),
+        icon: const Icon(Icons.payments),
+        label: Text(saving ? 'Saving…' : 'Create & pay'),
       ),
     ],
   );

@@ -25,7 +25,7 @@ jobs:
           channel: stable
       - name: Build web
         working-directory: flutter_pos
-        run: flutter build web --release
+        run: flutter build web --release --base-href /nasi-padang-sungai-udang-pos/
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

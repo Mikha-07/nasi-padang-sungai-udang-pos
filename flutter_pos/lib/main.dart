@@ -513,16 +513,13 @@ class _AdminLockPageState extends State<AdminLockPage> {
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 12),
-                TextField(
-                  controller: pin,
+                NumericKeypadField(
+                  initialValue: pin.text,
                   obscureText: true,
-                  autofocus: true,
-                  keyboardType: TextInputType.number,
-                  onSubmitted: (_) => checking ? null : unlock(),
-                  decoration: InputDecoration(
-                    labelText: 'Admin PIN',
-                    errorText: error,
-                  ),
+                  decimal: false,
+                  onChanged: (v) => pin.text = v,
+                  label: 'Admin PIN',
+                  errorText: error,
                 ),
                 const SizedBox(height: 10),
                 FilledButton.icon(
@@ -784,29 +781,29 @@ class _SettingsPageState extends State<SettingsPage> {
                 Text('Admin PIN', style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: 8),
                 if (store.hasAdminPin) ...[
-                  TextField(
-                    controller: pinCurrent,
+                  NumericKeypadField(
+                    initialValue: pinCurrent.text,
                     obscureText: true,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Current PIN'),
+                    decimal: false,
+                    onChanged: (v) => pinCurrent.text = v,
+                    label: 'Current PIN',
                   ),
                   const SizedBox(height: 8),
                 ],
-                TextField(
-                  controller: pinNew,
+                NumericKeypadField(
+                  initialValue: pinNew.text,
                   obscureText: true,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: store.hasAdminPin ? 'New PIN' : 'PIN',
-                    hintText: '4-8 digits',
-                  ),
+                  decimal: false,
+                  onChanged: (v) => pinNew.text = v,
+                  label: store.hasAdminPin ? 'New PIN' : 'PIN',
                 ),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: pinConfirm,
+                NumericKeypadField(
+                  initialValue: pinConfirm.text,
                   obscureText: true,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Repeat PIN'),
+                  decimal: false,
+                  onChanged: (v) => pinConfirm.text = v,
+                  label: 'Repeat PIN',
                 ),
                 const SizedBox(height: 8),
                 Wrap(

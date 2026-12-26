@@ -4,7 +4,7 @@ WORKDIR /app
 COPY flutter_pos/ .
 RUN flutter pub get
 RUN dart run sqflite_common_ffi_web:setup
-RUN flutter build web --base-href /
+RUN flutter build web --base-href / --no-web-resources-cdn
 
 # Stage 2: serve the built files with nginx
 FROM nginx:alpine

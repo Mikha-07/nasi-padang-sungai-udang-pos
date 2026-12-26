@@ -205,6 +205,17 @@ class PosStore extends ChangeNotifier {
     for (final row in await _db.query('settings')) {
       _settings[row['key'] as String] = row['value'] as String;
     }
+    if (kIsWeb) {
+      // On web, SQLite keeps an in-memory copy and saves it to the browser
+      // storage in the background. Read the database bytes so the pending
+      // browser save finishes before the screen shows success. This stops a
+      // page refresh from losing the sale that was just recorded.
+      try {
+        await databaseFactory.readDatabaseBytes('jpos_flutter.db');
+      } catch (_) {
+        // Storage sync is best effort and must never block sales.
+      }
+    }
     notifyListeners();
   }
 

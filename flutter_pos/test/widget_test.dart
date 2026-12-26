@@ -285,7 +285,7 @@ void main() {
     await tester.pumpWidget(JposApp(store: store));
     await tester.pumpAndSettle();
     expect(find.text('Dashboard'), findsWidgets);
-    await tester.tap(find.text('Sales'));
+    await tester.tap(find.text('Cashier'));
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Order slips'));
     await tester.pumpAndSettle();
@@ -349,7 +349,7 @@ void main() {
     });
     await tester.pumpWidget(JposApp(store: store));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sales'));
+    await tester.tap(find.text('Cashier'));
     await tester.pumpAndSettle();
     expect(find.text('1 × Ayam'), findsOneWidget);
     await tester.tap(find.byTooltip('Zoom out'));
@@ -503,7 +503,7 @@ void main() {
     });
     await tester.pumpWidget(JposApp(store: store));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sales'));
+    await tester.tap(find.text('Cashier'));
     await tester.pumpAndSettle();
     expect(find.text('Order slips (1)'), findsOneWidget);
     await tester.tap(find.text('Order slips (1)'));

@@ -75,6 +75,17 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   int selected = 0;
   bool adminUnlocked = false;
+  String? cashDate;
+
+  void _select(int index) => setState(() {
+    cashDate = null;
+    selected = index;
+  });
+
+  void _openCash(String date) => setState(() {
+    cashDate = date;
+    selected = destinations.indexWhere((d) => d.$1 == 'Cash management');
+  });
 
   @override
   void initState() {
@@ -120,7 +131,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           FilledButton(
             onPressed: () {
               Navigator.pop(ctx);
-              setState(() => selected = destinations.indexWhere((d) => d.$1 == 'Cash management'));
+              _openCash(yesterday);
             },
             child: const Text('Open cash management'),
           ),
@@ -183,9 +194,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ),
       );
       if (proceed == false || proceed == null) {
-        if (mounted) {
-          setState(() => selected = destinations.indexWhere((d) => d.$1 == 'Cash management'));
-        }
+        if (mounted) _openCash(yesterday);
         return;
       }
     }
@@ -257,7 +266,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ),
       1 => SalesFloor(widget.store, newOrder: newOrder),
       2 => MenuPage(widget.store),
-      3 => CashManagementPage(widget.store),
+      3 => CashManagementPage(widget.store, initialDate: cashDate),
       4 => HistoryPage(widget.store),
       5 => ReportsPage(widget.store, exchange: exchange),
       6 => HelpPage(widget.store),
@@ -292,7 +301,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   selectedIndex: selected < 4 ? selected : 4,
                   onDestinationSelected: (i) async {
                     if (i < 4) {
-                      setState(() => selected = i);
+                      _select(i);
                       return;
                     }
                     final choice = await showModalBottomSheet<int>(
@@ -312,7 +321,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       ),
                     );
                     if (choice != null && mounted) {
-                      setState(() => selected = choice);
+                      _select(choice);
                     }
                   },
                   destinations: [
@@ -365,14 +374,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                             leading: Icon(destinations[i].$2),
                                             title: Text(destinations[i].$1),
                                             onTap: () =>
-                                                setState(() => selected = i),
+                                                _select(i),
                                           )
                                         : InkWell(
                                             borderRadius: BorderRadius.circular(
                                               12,
                                             ),
                                             onTap: () =>
-                                                setState(() => selected = i),
+                                                _select(i),
                                             child: Container(
                                               padding:
                                                   const EdgeInsets.symmetric(

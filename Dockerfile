@@ -3,6 +3,7 @@ FROM ghcr.io/cirruslabs/flutter:stable AS build
 WORKDIR /app
 COPY flutter_pos/ .
 RUN flutter pub get
+RUN dart run sqflite_common_ffi_web:setup
 RUN flutter build web --base-href /
 
 # Stage 2: serve the built files with nginx

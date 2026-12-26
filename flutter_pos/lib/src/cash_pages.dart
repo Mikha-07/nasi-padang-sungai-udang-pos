@@ -237,13 +237,20 @@ Future<void> _addCashMovement(
 
 class CashManagementPage extends StatefulWidget {
   final PosStore store;
-  const CashManagementPage(this.store, {super.key});
+  final String? initialDate;
+  const CashManagementPage(this.store, {super.key, this.initialDate});
   @override
   State<CashManagementPage> createState() => _CashManagementPageState();
 }
 
 class _CashManagementPageState extends State<CashManagementPage> {
-  String date = today();
+  late String date;
+
+  @override
+  void initState() {
+    super.initState();
+    date = widget.initialDate ?? today();
+  }
 
   Future<void> voidMovement(Json m) async {
     final yes = await showDialog<bool>(
